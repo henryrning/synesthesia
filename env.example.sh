@@ -1,0 +1,8 @@
+# Copy to env.sh, fill in, and `source env.sh` before running anything (the job scripts source it too).
+export PY=python                                   # the Python with torch, transformers, peft (requirements.txt)
+export HF_HOME=$HOME/.cache/huggingface            # where the models are downloaded
+export TOKENIZERS_PARALLELISM=false
+export SBATCH_ACCOUNT=your_account                 # Slurm: account and default partition of the job scripts
+export SBATCH_PARTITION=your_gpu_partition
+export SYN_PHOTOS=/path/to/mmbench_dev.parquet     # photographs for the keep term of align_train.py (a parquet file with an "image" column)
+export BINDING_REPO=/path/to/binding               # a clone of https://github.com/thisisadax/binding (coloured shapes for the keep term)
