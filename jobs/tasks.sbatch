@@ -7,6 +7,7 @@
 #   T_FROM     the model folder the adapters were trained with (default gemma-3-12b-it)
 #   T_SPLIT    test (seed 0, label _v2t, default) or dev (seed 1, label _v2d)
 #   T_SYMBOLS  symbol sizes (default 36 48)      T_DONE  a file written when everything has run (jobs/until_done.sh)
+#   T_EXTRA    more arguments of embedded.py (e.g. --direct for models that otherwise reason past the token limit)
 #SBATCH --nodes=1
 #SBATCH --gpus=1
 #SBATCH --cpus-per-task=8
@@ -20,7 +21,7 @@ MODEL=${MODEL:-unsloth/gemma-3-12b-it}
 A=$PWD/results/${T_FROM:-gemma-3-12b-it}/distil
 [ "${T_SPLIT:-test}" = dev ] && S="--seed 1 --label _v2d" || S="--seed 0 --label _v2t"
 for task in ${T_TASKS:-figure odd count path}; do
-  G="--task $task $S --symbols ${T_SYMBOLS:-36 48}"
+  G="--task $task $S --symbols ${T_SYMBOLS:-36 48} $T_EXTRA"
   [ $task = path ] && G="$G --choice"
   for c in $T_CONDS; do
     case $c in black) X="";; drawn) X="--schemes ${T_SCHEME:-id9_two245 id9_role}";; alone) X="--targets_only";; esac

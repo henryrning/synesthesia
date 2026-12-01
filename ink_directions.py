@@ -71,16 +71,17 @@ model = AutoModelForImageTextToText.from_pretrained(args.model, dtype=torch.bflo
 for w in model.parameters():
     w.requires_grad_(False)
 processor = AutoProcessor.from_pretrained(args.model)
+vlm.prepare(processor)          # models that think first are asked to answer directly
 tok = processor.tokenizer
 first = lambda words: sorted({tok.encode(v, add_special_tokens=False)[0] for w in words for v in (w, w.lower(), " " + w, " " + w.lower())})      # noqa: E731
 BLACK = first(["Black"])
 LIGHT = first(["White", "Grey", "Gray", "Light", "Pale", "Silver"] + (["Blue", "Navy", "Yellow", "Red", "Green", "Purple", "Pink", "Orange", "Brown",
                                                                        "Cream", "Beige", "Violet", "Indigo", "Maroon", "Dark", "Cyan", "Teal", "Turquoise", "Aqua", "Mint", "Lime"] if args.scheme else []))
 YES, NO = first(["Yes"]), first(["No"])
-core, GRID, QWEN = model.model, vlm.grid(model), vlm.family(model) == "qwen"
+core, GRID = model.model, vlm.grid(model)
 original = core.get_image_features
-holder = {}
-core.get_image_features = lambda pixel_values, *a, **kw: ([holder["tokens"]] if QWEN else holder["tokens"])
+holder = {}          # the image tokens are handed to the model in place of what its encoder would give
+core.get_image_features = lambda pixel_values, *a, **kw: vlm.back(holder["tokens"], holder["form"])
 rows = []
 for k in range(args.n_scenes):
     sc = scene(k)
@@ -91,13 +92,13 @@ for k in range(args.n_scenes):
             chat = [{"role": "user", "content": [{"type": "image", "image": picture(sc, drawn)}, {"type": "text", "text": question.format(d=digit)}]}]
             inputs = processor.apply_chat_template(chat, add_generation_prompt=True, tokenize=True, return_dict=True, return_tensors="pt").to(model.device, dtype=torch.bfloat16)
             with torch.no_grad():
-                tokens = original(inputs["pixel_values"], inputs["image_grid_thw"])[0] if QWEN else original(inputs["pixel_values"])
+                tokens, holder["form"] = vlm.features(original, inputs["pixel_values"], vlm.feature_kw(model, inputs))
                 assert tokens.shape[-2] == GRID * GRID, tokens.shape
             holder["tokens"] = tokens.clone().requires_grad_(True)
             logits = model(**inputs).logits[0, -1].float()
             score = logits[pos].logsumexp(0) - logits[neg].logsumexp(0)
             grad, = torch.autograd.grad(score, holder["tokens"])
-            rows.append((grad if QWEN else grad[0])[where].float().cpu())
+            rows.append((grad if grad.dim() == 2 else grad[0])[where].float().cpu())
             if k < 4:
                 print(f"scene {k} drawn={drawn} | {question.format(d=digit)} | score {float(score):+.2f}", flush=True)
 G = torch.cat(rows)

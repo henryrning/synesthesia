@@ -74,6 +74,10 @@ p.add_argument("--role_mix", type=float, nargs=4, default=[60, 20, 10, 10], meta
 p.add_argument("--schemes", nargs="+", default=None, help="mappings of looks.py drawn into the picture, each run on the same items")
 p.add_argument("--targets_only", action="store_true", help="only the target digits are drawn")
 p.add_argument("--choice", action="store_true", help="forced choice by the first reply token (see the top of the file); used for path")
+p.add_argument("--direct", action="store_true",
+               help="add 'Reply with the answer only, without any explanation.' to the question (not for path, whose question "
+                    "already asks for one letter only). For models that otherwise reason at length and run out of tokens "
+                    "before they answer (Qwen3.8 with thinking switched off)")
 p.add_argument("--n_symbols", type=int, default=48, help="figure, odd, count: digits in the picture")
 p.add_argument("--apart", type=float, default=1.25, help="figure, odd, count: least distance between digits, in symbol sizes")
 p.add_argument("--step", type=float, default=2.2, help="figure: distance between neighbouring points of the figure, in symbol sizes")
@@ -263,6 +267,9 @@ def picture(item, symbol):
     return img
 
 
+DIRECT = " Reply with the answer only, without any explanation." if args.direct and args.task != "path" else ""
+
+
 def ask(i):
     return QUESTIONS[args.task].format(d=i["distractor"], t=i["target"])
 
@@ -317,6 +324,7 @@ import torch                                                         # noqa: E40
 from transformers import AutoModelForImageTextToText, AutoProcessor  # noqa: E402
 
 import inject                                                        # noqa: E402
+import vlm                                                           # noqa: E402
 
 model = AutoModelForImageTextToText.from_pretrained(args.model, dtype=torch.bfloat16, device_map="auto")
 inject.remember(model)                       # SYN_PROJECT: keeps the unchanged vision encoder before an adapter is folded in
@@ -327,6 +335,7 @@ if os.environ.get("SYN_ADAPTER"):
     print("adapter loaded:", os.environ["SYN_ADAPTER"], flush=True)
 model.eval()
 processor = AutoProcessor.from_pretrained(args.model)
+vlm.prepare(processor)                       # models that think first are asked to answer directly
 processor.tokenizer.padding_side = "left"
 root = out_dir(args.model, "embedded")
 INJECT = inject.setup(model)                 # SYN_INJECT: a look added to the image tokens at run time
@@ -345,7 +354,7 @@ for scheme in (args.schemes or [None]):
         todo = [i for i in items if i["id"] not in finished]
         for k in range(0, len(todo), args.batch_size):
             part = todo[k:k + args.batch_size]
-            chats = [[{"role": "user", "content": [{"type": "image", "image": picture(i, symbol)}, {"type": "text", "text": ask(i)}]}] for i in part]
+            chats = [[{"role": "user", "content": [{"type": "image", "image": picture(i, symbol)}, {"type": "text", "text": ask(i) + DIRECT}]}] for i in part]
             inputs = processor.apply_chat_template(chats, add_generation_prompt=True, tokenize=True, return_dict=True, padding=True,
                                                    return_tensors="pt").to(model.device, dtype=torch.bfloat16)
             if INJECT:                       # the same pictures with the looks drawn, for the look added at run time

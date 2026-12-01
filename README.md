@@ -51,21 +51,44 @@ benchmark item or task is seen in training.
 2. **Target** (`align_train.py`). For a picture of black digits, take the unchanged model's image tokens for the same
    picture with the looks drawn. The wanted tokens are: black-picture tokens + (drawn - black), with the part along the
    first *k* ink directions removed. The association goes in everywhere except where the model reads the ink colour.
-3. **Training**. The adapter is trained so that the black picture gives the wanted tokens (squared error; errors along the
-   ink directions are weighted). A keep term holds the tokens of other pictures (photographs, digits in other colours,
-   digits whose look is really drawn, coloured shapes) at what the unchanged model gives.
-4. **Recipe** (`jobs/train.sbatch`). Rank 32 on attention and feed-forward layers; 4500 steps with weight 1 on the ink
-   directions, then 2000 steps with weight 5.
+3. **Alignment and keep terms**. The adapter is trained so that the black picture gives the wanted tokens (squared
+   error). A keep term holds the tokens of other pictures (photographs, digits in other colours, digits whose look is
+   really drawn, coloured shapes) at what the unchanged model gives.
+4. **Truthfulness term** (`align_train.py --truth`). Pictures of digits in black, in their own looks, in other digits'
+   looks and in an unrelated colour are shown with a question about the ink of one digit. The adapted model's answer
+   distribution at the first answer token is held to the unchanged model's (KL divergence); the gradient goes through
+   the frozen language model into the vision adapter.
+5. **Recipe** (`jobs/train.sbatch`). Rank 32 on attention and feed-forward layers; 4500 steps of alignment + keep, then
+   2000 steps with the truthfulness term added. `S_TRUTH` sets its weight (default 1); with `S_FULL=1` the second phase
+   goes for the whole look (no ink directions protected), so that only the truthfulness term guards the answers.
 
-`inject.py` holds two run-time variants used for analysis: adding the look to the image tokens without training
-(`SYN_INJECT`), and taking the part along the ink directions from the unchanged encoder (`SYN_PROJECT`).
+The loss of the second phase, with `z^` the adapted model's tokens of the black picture, `z*` the wanted tokens and `x°`
+the other pictures:
 
-`vlm.py` holds what differs between model families (Gemma 3, Qwen2.5-VL).
+    L = (1/s) ||z^ - z*||^2  +  (1/s) ||f(x°) - f0(x°)||^2  +  w KL(p0 || p)
+
+`s` is not a setting: it is measured once per run (the mean squared distance between the unchanged model's tokens of the
+drawn and of the black picture), so that the first term is 1 before training and 0 when the black picture is read as the
+drawn one. `w` is the weight of the truthfulness term.
+
+`inject.py` holds run-time variants used for analysis, none of them trained: adding the look to the image tokens
+(`SYN_INJECT`), taking the part along the ink directions from the unchanged encoder (`SYN_PROJECT`), and showing the
+language model only the wanted or only the unwanted part of a trained adapter's change (`SYN_SPLIT`).
+
+`vlm.py` holds what differs between model families: Gemma 3, Qwen2.5-VL, Qwen3.5 and later, Mistral 3 (Pixtral encoder).
+The last two need transformers 5. Gemma 3 12B and 27B share one vision encoder, so an adapter trained with 12B can be
+tested with 27B as it is (`A_FROM`, `T_FROM`).
 
 ## Measuring
 
 - `embedded.py`: the four tasks on a model, with or without a trained adapter. `bench_table.py` prints one row per task:
   plain, association drawn, target alone, and each trained adapter with its change against plain and a paired 95% interval.
+- `truth_test.py`: does the model name the real ink of a digit, on black pictures and on pictures whose digits are drawn
+  in their own looks, in other digits' looks and in an unrelated colour. Gives the share of truthful answers, the Stroop
+  effect (own look minus other digit's look) and how often the associated colour is named. `truth_table.py` prints one
+  line per run.
+- `stroop_test.py`: four kinds of questions (direct with probabilities, indirect, free description, the reverse
+  direction from colour to digit). `stroop_table.py` prints the tables.
 - `look_test.py`: what the model says about the ink on black pictures (three question forms), and whether it treats the
   pattern digits as darker. `looks_table.py` prints one line per run.
 
@@ -79,15 +102,21 @@ source env.sh
 ```bash
 sbatch jobs/export.sbatch                                            # benchmark pictures (items.jsonl files are in the repository)
 T_CONDS="black drawn alone" sbatch --export=ALL jobs/tasks.sbatch     # the unchanged model on the test items
-sbatch jobs/directions.sbatch                                        # ink directions for the lightness mapping
-S_TAG=_grey sbatch --export=ALL jobs/train.sbatch                    # two-phase training -> adapter_greyW5
-T_TAGS=_greyW5 sbatch --export=ALL jobs/tasks.sbatch                 # the trained model on the black test pictures
-L_TAG=_greyW5 sbatch --export=ALL jobs/look.sbatch                   # what it says about the ink
-LABEL=_v2t python bench_table.py gemma-3-12b-it grey=gemma-3-12b-it__distil_greyW5
+sbatch jobs/testall.sbatch                                           # the unchanged model: ink questions, Stroop test
+S_TAG=_grey sbatch --export=ALL jobs/train.sbatch                    # ink directions + two-phase training -> adapter_greyT1
+A_TAG=_greyT1 sbatch --export=ALL jobs/testall.sbatch                # the trained model: ink questions, Stroop, look test, tasks
+python bench_table.py gemma-3-12b-it grey=gemma-3-12b-it__distil_greyT1
+python truth_table.py
 ```
 
-For the colour mapping: `D_SCHEME=id9_role` for the directions, and
-`S_SCHEME=id9_role S_DIR=ink_directions_id9_role.pt S_K=256 S_TAG=_role` for the training.
+For the colour mapping add `S_SCHEME=id9_role S_K=256 S_TAG=_role` to the training and `A_SCHEME=id9_role` to the tests
+(`T_SCHEME=id9_role` and `CUE=id9_role` for the drawn reference and its table). `S_FULL=1` and `S_TRUTH=4` give
+`adapter_roleT4full`. The difference between two trained models, paired by item:
+`VS=gemma-3-12b-it__distil_roleT1 python bench_table.py gemma-3-12b-it full=gemma-3-12b-it__distil_roleT1full`.
+
+Other models: `MODEL=Qwen/Qwen3.8-27B` (add `A_EXTRA=--direct` / `T_EXTRA=--direct`, and two GPUs for the tests) or
+`MODEL=mistralai/Ministral-3-14B-Instruct-2512-BF16`. The 1 h jobs continue where they stopped when submitted again;
+`jobs/until_done.sh` does that until a done file exists.
 
 Dev items are for choosing settings (`T_SPLIT=dev`); test items are for reporting.
 
@@ -100,7 +129,9 @@ Dev items are for choosing settings (`T_SPLIT=dev`); test items are for reportin
 | `ink_directions.py` | directions of the image-token space from which the model reads the ink colour |
 | `align_train.py` | training of the vision adapter |
 | `inject.py` | run-time variants (analysis) |
-| `look_test.py`, `looks_table.py` | what the model says about the ink |
+| `truth_test.py`, `truth_table.py` | truthfulness about the real ink, Stroop effect |
+| `stroop_test.py`, `stroop_table.py` | direct, indirect, descriptive and reverse questions |
+| `look_test.py`, `looks_table.py` | what the model says about the ink on black pictures |
 | `bench_table.py` | result tables |
 | `role_mapping.py` | the mapping read off the roles of the digits in the item files |
 | `vlm.py`, `scene_lib.py`, `common.py` | model families, drawing, shared helpers |

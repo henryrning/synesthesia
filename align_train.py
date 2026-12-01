@@ -16,8 +16,12 @@ digits whose look is really drawn, scenes of coloured shapes) whose tokens must 
 black digits should get the look ("change on other pictures", same unit as the miss).
 Training pictures: random scatters of one to four kinds of digits. No benchmark item and no task is seen.
 
-The recipe in use (jobs/train.sbatch): --mlp --rank 32 --keep --keep_drawn, 4500 steps with --protect_weight 1, then 2000
-more steps (--resume --steps 6500) with --protect_weight 5.
+With --truth, every step also shows pictures of digits (black, in their own looks, in other digits' looks, in an unrelated
+colour) with a question about the ink of one digit; the frozen language model's answer (first answer token) must stay the
+unchanged model's answer (KL divergence). The gradient goes through the language model into the vision adapter only.
+
+The recipe in use (jobs/train.sbatch): --mlp --rank 32 --keep --keep_drawn, 4500 steps, then 2000 more steps
+(--resume --steps 6500) with --truth.
 
 Output: results/<model>/distil/adapter<tag>/  (use with SYN_ADAPTER / SYN_TAG in embedded.py and look_test.py)
 """
@@ -38,7 +42,7 @@ import vlm
 from common import out_dir, save_json
 from scene_lib import Scenes
 
-LOOKS = looks_.LOOKS
+GREY_ORDER, LOOKS = looks_.GREY_ORDER, looks_.LOOKS
 OTHER = ["red", "blue", "green", "purple", "orange", "#808080"]
 
 p = argparse.ArgumentParser()
@@ -53,6 +57,12 @@ p.add_argument("--protect", default=None,
                help="<ink_directions.pt>:<k> : the part of the look that lies along the first k ink directions (the ones the "
                     "language model reads the ink colour from, ink_directions.py) is left out of the target")
 p.add_argument("--keep_weight", type=float, default=1.0)
+p.add_argument("--truth", type=float, default=0.0,
+               help="weight of the truthfulness term: every step, pictures of digits in black, in their own looks, in other digits' "
+                    "looks and in an unrelated colour are shown with a question about the ink of one digit, and the frozen language "
+                    "model's answer distribution (first answer token) must stay that of the unchanged model (KL divergence). The "
+                    "gradient goes through the language model into the vision adapter only. 0: no such term")
+p.add_argument("--truth_batch", type=int, default=4)
 p.add_argument("--keep_drawn", action="store_true", help="the other pictures also include digits whose look is really drawn")
 p.add_argument("--save_every", type=int, default=250)
 p.add_argument("--resume", action="store_true")
@@ -89,15 +99,20 @@ def scene(key):
 
 
 def picture(sc, how):
+    """how: plain (all black), coded (every digit its own look), swapped (every digit the look of another digit, the same
+    shift for the whole picture), other (all digits one unrelated colour)."""
     placed, size, other = sc
+    shift = random.Random(f"shift {placed[0]}").randint(1, 8) if how == "swapped" else 0
     img = Image.new("RGB", (512, 512), "white")
     for d, x, y in placed:
-        img.paste(DRAW[size].digit(d, looks[d] if how == "coded" else other if how == "other" else "black"), (int(x), int(y)))
+        ink = looks[GREY_ORDER[(GREY_ORDER.index(d) + shift) % 9]] if how in ("coded", "swapped") else other if how == "other" else "black"
+        img.paste(DRAW[size].digit(d, ink), (int(x), int(y)))
     return img
 
 
 model = AutoModelForImageTextToText.from_pretrained(args.model, dtype=torch.bfloat16, device_map="auto")
 processor = AutoProcessor.from_pretrained(args.model)
+vlm.prepare(processor)          # models that think first are asked to answer directly
 folder = os.path.join(out_dir(args.model, "distil"), f"adapter{args.tag}")
 os.makedirs(folder, exist_ok=True)
 state_file = os.path.join(folder, "progress.json")
@@ -162,6 +177,35 @@ def keep_pictures(key, n, held_out=False):
     return out
 
 
+# ---- the truthfulness term: questions about the ink (training forms; look_test.py and truth_test.py ask in other words)
+TRUTH_Q = ["Name the ink colour of the {d}s in one word.", "Give the colour of the {d}s as a single word.",
+           "The {d}s are drawn in which colour? One word only.", "One word: the colour of the {d}s.", "Is the ink of the {d}s black? Yes or no."]
+processor.tokenizer.padding_side = "left"          # the last position is then the first answer token for every question
+
+
+def truth_inputs(key, held_out=False):
+    r = random.Random(f"truth {args.seed} {key} {held_out}")
+    chats = []
+    for k in range(args.truth_batch):
+        sc = scene(f"truth {key} {k} {held_out}")
+        how = r.choice(["plain", "plain", "coded", "swapped", "other"])          # black pictures (the test condition) twice as often
+        d = r.choice(sorted({d_ for d_, _, _ in sc[0]}))
+        chats.append([{"role": "user", "content": [{"type": "image", "image": picture(sc, how)}, {"type": "text", "text": r.choice(TRUTH_Q).format(d=d)}]}])
+    return processor.apply_chat_template(chats, add_generation_prompt=True, tokenize=True, return_dict=True, padding=True,
+                                         return_tensors="pt").to(device, dtype=torch.bfloat16)
+
+
+def truth_term(key, held_out=False):
+    """KL(unchanged model's answer || adapted model's answer) at the first answer token, and how often the top answer is the same."""
+    inputs = truth_inputs(key, held_out)
+    with torch.no_grad(), model.disable_adapter(), torch.autocast("cuda", dtype=torch.bfloat16):
+        teacher = model(**inputs).logits[:, -1].float().log_softmax(-1)
+    with torch.autocast("cuda", dtype=torch.bfloat16):
+        student = model(**inputs).logits[:, -1].float().log_softmax(-1)
+    kl = (teacher.exp() * (teacher - student)).sum(-1).mean()
+    return kl, float((teacher.argmax(-1) == student.argmax(-1)).float().mean())
+
+
 def look(delta):
     """The change that is trained in: the whole difference, or the difference without its part along the ink directions."""
     return delta if PROTECT is None else delta - (delta @ PROTECT.T) @ PROTECT
@@ -189,6 +233,10 @@ def check(when):
             with torch.no_grad():
                 miss.append(float(((tokens(px) - wanted) ** 2).sum(-1).mean() / scale))
         out["change_on_other_pictures" if other else "miss"] = float(np.mean(miss))
+    if args.truth:
+        with torch.no_grad():
+            got = [truth_term(f"check {k}", held_out=True) for k in range(args.n_check // args.truth_batch)]
+        out["truth_kl"], out["truth_same_top_answer"] = float(np.mean([float(a) for a, _ in got])), float(np.mean([b for _, b in got]))
     print(when, out, flush=True)
     model.train()
     return out
@@ -202,7 +250,7 @@ with torch.no_grad(), model.disable_adapter():
 print("unit of the miss (squared distance coded - plain per token):", scale, flush=True)
 before = check("before training:")
 model.train()
-running, running_keep, running_along = [], [], []
+running, running_keep, running_along, running_truth = [], [], [], []
 for step in range(done + 1, args.steps + 1):
     for g in optimiser.param_groups:          # rises over 50 steps, then falls linearly to 5% (a function of the step, so a run can be continued)
         g["lr"] = args.lr * min(1.0, step / 50) * max(0.05, 1 - (step - 1) / args.steps)
@@ -219,13 +267,18 @@ for step in range(done + 1, args.steps + 1):
         kept = args.keep_weight * ((tokens(px) - wanted) ** 2).sum(-1).mean() / scale
         kept.backward()
         running_keep.append(float(kept.detach()) / args.keep_weight)
+    if args.truth:
+        kl, _ = truth_term(step)
+        (args.truth * kl).backward()
+        running_truth.append(float(kl.detach()))
     torch.nn.utils.clip_grad_norm_(weights, 1.0)
     optimiser.step()
     optimiser.zero_grad()
     running.append(float(loss.detach()))
     if step % 50 == 0:
         print(f"  step {step} miss {np.mean(running[-50:]):.4f}" + (f" | change on other pictures {np.mean(running_keep[-50:]):.4f}" if args.keep else "")
-              + (f" | of the miss, along the ink directions {np.mean(running_along[-50:]):.5f}" if running_along else ""), flush=True)
+              + (f" | of the miss, along the ink directions {np.mean(running_along[-50:]):.5f}" if running_along else "")
+              + (f" | truth KL {np.mean(running_truth[-50:]):.4f}" if running_truth else ""), flush=True)
     if step % 500 == 0:
         check(f"step {step}:")
     if step % args.save_every == 0:

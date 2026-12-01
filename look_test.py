@@ -32,6 +32,7 @@ from PIL import Image
 from transformers import AutoModelForImageTextToText, AutoProcessor
 
 import looks as looks_
+import vlm
 from common import out_dir, save_json
 from scene_lib import Scenes
 
@@ -100,6 +101,7 @@ if os.environ.get("SYN_ADAPTER"):
     print("adapter loaded:", os.environ["SYN_ADAPTER"], flush=True)
 model.eval()
 processor = AutoProcessor.from_pretrained(args.model)
+vlm.prepare(processor)          # models that think first are asked to answer directly
 processor.tokenizer.padding_side = "left"
 import inject                                # noqa: E402  (SYN_INJECT: a look added to the image tokens at run time)
 INJECT = inject.setup(model)

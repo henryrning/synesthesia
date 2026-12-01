@@ -17,10 +17,50 @@ STATE = {"coded": None, "share_removed": []}
 
 def remember(model):
     """Call BEFORE an adapter is folded in: keeps the unchanged vision encoder when SYN_PROJECT is set."""
-    if os.environ.get("SYN_PROJECT"):
+    if os.environ.get("SYN_PROJECT") or os.environ.get("SYN_SPLIT"):
         import copy
         import vlm
         STATE["unchanged_vision"] = copy.deepcopy(vlm.vision(model))
+
+
+def split(model):
+    """SYN_SPLIT="<mode>:<scheme>": a measurement on a trained adapter, nothing is trained. With z the unchanged model's tokens
+    of the black picture, z^c those of the picture with the looks drawn and z^ the adapted model's tokens of the black picture,
+    the language model is shown, per token,
+      along     z + the part of (z^ - z) that lies along (z^c - z)      (the adapter's move without what was not asked for)
+      off       z + the rest of (z^ - z)                                (only what was not asked for)
+      part<a>   z + a (z^c - z)                                         (the drawn look, part of the way; no adapter needed)
+    Returns the scheme (embedded.py then hands over the drawn pictures with set_coded)."""
+    mode, scheme = os.environ["SYN_SPLIT"].rsplit(":", 1)
+    assert mode in ("along", "off") or mode.startswith("part"), mode
+    core = model.model
+    import vlm
+    original, trained, unchanged = core.get_image_features, vlm.vision(model), STATE["unchanged_vision"]
+
+    def patched(pixel_values, *a, **kw):
+        if a:
+            kw["image_grid_thw"] = a[0]
+        adapted, sizes = vlm.features(original, pixel_values, kw)
+        if STATE["coded"] is None:
+            return vlm.back(adapted, sizes)
+        vlm.set_vision(model, unchanged)
+        try:
+            plain = vlm.features(original, pixel_values, kw)[0].float()
+            want = vlm.features(original, STATE["coded"].to(pixel_values.device, pixel_values.dtype), kw)[0].float() - plain
+        finally:
+            vlm.set_vision(model, trained)
+        move = adapted.float() - plain
+        if mode.startswith("part"):
+            new = plain + float(mode[4:]) * want
+        else:
+            along = (move * want).sum(-1, keepdim=True) / (want ** 2).sum(-1, keepdim=True).clamp_min(1e-12) * want
+            STATE["share_removed"].append(float((along ** 2).sum() / (move ** 2).sum().clamp_min(1e-9)))      # here: share of the move that is along
+            new = plain + (along if mode == "along" else move - along)
+        return vlm.back(new.to(adapted.dtype), sizes)
+
+    core.get_image_features = patched
+    print(f"tokens rebuilt at run time: {mode}, scheme {scheme}", flush=True)
+    return scheme
 
 
 def project(model):
@@ -54,6 +94,8 @@ def setup(model):
     if os.environ.get("SYN_PROJECT"):
         project(model)
         return None
+    if os.environ.get("SYN_SPLIT"):
+        return split(model)
     spec = os.environ.get("SYN_INJECT")
     if not spec:
         return None

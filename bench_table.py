@@ -3,11 +3,12 @@ Accuracy % averaged over the two symbol sizes; for a method also the change agai
 resampled, paired) and the share of the room recovered: (method - plain) / (alone - plain).
 
 usage: bench_table.py <model folder> [label=<results folder of a method> ...]
-       e.g. LABEL=_v2t bench_table.py gemma-3-12b-it grey=gemma-3-12b-it__distil_alignp64bigW5
+       e.g. LABEL=_v2t bench_table.py gemma-3-12b-it grey=gemma-3-12b-it__distil_greyT1
 env:   TASKS (default: figure odd count path), CUE (the mapping drawn, default id9_two245),
        KIND=helped  only the items with a pattern-class target and a background-class background digit
        KIND=differ  the items whose two digits come from different classes
        LABEL        suffix of the result files (embedded.py --label), RAW=1 see below
+       VS=<results folder>  the change (and its interval) of every method is taken against this folder instead of plain
 """
 import json
 import os
@@ -78,7 +79,8 @@ for task in tasks:
         if m is None or not set(ids) <= set(m):
             cells.append("-")
             continue
-        x = np.array([m[i] - plain[i] for i in ids]) * 100
+        ref = load(os.environ["VS"], stem(task)) if os.environ.get("VS") else plain      # VS: change against this folder instead of plain
+        x = np.array([m[i] - ref[i] for i in ids]) * 100
         boot = [x[rng.integers(0, len(x), len(x))].mean() for _ in range(2000)]
         room = (acc(alone, ids) - acc(plain, ids)) if alone and set(ids) <= set(alone) else None
         if room and drawn and set(ids) <= set(drawn) and acc(alone, ids) < acc(drawn, ids):      # "alone" is no upper limit here
