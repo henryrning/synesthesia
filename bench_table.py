@@ -19,9 +19,9 @@ import numpy as np
 import looks
 
 HERE = os.path.dirname(os.path.abspath(__file__))
-GRID = {"path"}
-CHANCE = {"count": 16.7, "path": 33.3}
-OPTIONS = {"path": ["A", "B", "C"]}
+GRID = {"path", "shift", "inout"}
+CHANCE = {"count": 16.7, "path": 33.3, "inout": 50.0}
+OPTIONS = {"path": ["A", "B", "C"], "inout": ["inside", "outside"]}
 dark = set(looks.PATTERN)
 cue = os.environ.get("CUE", "id9_two245")
 kind, label = os.environ.get("KIND", "all"), os.environ.get("LABEL", "_v2t")

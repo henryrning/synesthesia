@@ -14,6 +14,9 @@ LOOKS = {
     "id9_two245": {d: ("black" if d in PATTERN else GREY245) for d in GREY_ORDER},
     # colour: pattern class dark blue / red / green / purple, background class pale yellow / grey / cyan / pink / green
     "id9_role": dict(zip(GREY_ORDER, [NAVY, DARK_RED, DARK_GREEN, PURPLE, PALE_YELLOW, GREY245, PALE_CYAN, PALE_PINK, PALE_GREEN])),
+    # id9_role with the background class as DARK as the pattern class (lightness 42-45 of 255; pattern class 15-45), the same
+    # kind of hue per digit: brown, dark grey, teal, magenta, olive. A reference: how much of the gain needs a pale background
+    "id9_role_deep": dict(zip(GREY_ORDER, [NAVY, DARK_RED, DARK_GREEN, PURPLE, "#4d2600", "#2a2a2a", "#004040", "#660066", "#333300"])),
 }
 
 

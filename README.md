@@ -26,7 +26,7 @@ digits are the target in about 70% of their items and background digits are the 
 
 ## The benchmark
 
-Four tasks, each tested on its own, 400 items per task and split (`benchmark/README.md` has the file format).
+Tasks, each tested on its own, 400 items per task and split (`benchmark/README.md` has the file format).
 The test picture always shows black digits only.
 
 | task | question | chance |
@@ -35,6 +35,8 @@ The test picture always shows black digits only.
 | `odd` | in which quadrant is the single target digit | 25% |
 | `count` | how many target digits are there (3 to 8) | 16.7% |
 | `path` | start at S and step along the target digits: which exit, A, B or C, is reached | 33.3% |
+| `shift` | two pictures; a group of target digits has moved: up, down, left or right | 25% |
+| `inout` | the targets form a square outline; is the one further target inside or outside it | 50% |
 
 Every item also exists with the association drawn into the picture (`cue_<mapping>`) and with the target digits alone
 (`alone`). These are reference points: what the association could give at best, and what the model can do when nothing is
@@ -81,7 +83,7 @@ tested with 27B as it is (`A_FROM`, `T_FROM`).
 
 ## Measuring
 
-- `embedded.py`: the four tasks on a model, with or without a trained adapter. `bench_table.py` prints one row per task:
+- `embedded.py`: the tasks on a model, with or without a trained adapter. `bench_table.py` prints one row per task:
   plain, association drawn, target alone, and each trained adapter with its change against plain and a paired 95% interval.
 - `truth_test.py`: does the model name the real ink of a digit, on black pictures and on pictures whose digits are drawn
   in their own looks, in other digits' looks and in an unrelated colour. Gives the share of truthful answers, the Stroop
@@ -91,6 +93,11 @@ tested with 27B as it is (`A_FROM`, `T_FROM`).
   direction from colour to digit). `stroop_table.py` prints the tables.
 - `look_test.py`: what the model says about the ink on black pictures (three question forms), and whether it treats the
   pattern digits as darker. `looks_table.py` prints one line per run.
+- `attn_where.py`: where the language model looks when it answers. For test pictures of figure / odd / count, the attention
+  of the answering position to the image tokens in every layer, sorted by what lies under the token's cell (target digit,
+  background digit, white paper), for the black picture, the picture with the looks drawn, and trained adapters on the
+  black picture. `attn_table.py` picks the layers where drawn differs most from black on half of the pictures and reports,
+  on the other half, how much of that shift each adapter reproduces (`jobs/measure.sbatch`).
 
 ## Running
 
@@ -133,6 +140,7 @@ Dev items are for choosing settings (`T_SPLIT=dev`); test items are for reportin
 | `stroop_test.py`, `stroop_table.py` | direct, indirect, descriptive and reverse questions |
 | `look_test.py`, `looks_table.py` | what the model says about the ink on black pictures |
 | `bench_table.py` | result tables |
+| `attn_where.py`, `attn_table.py` | where the answering position of the language model looks: black, drawn, adapter |
 | `role_mapping.py` | the mapping read off the roles of the digits in the item files |
 | `vlm.py`, `scene_lib.py`, `common.py` | model families, drawing, shared helpers |
 | `jobs/` | Slurm job scripts |

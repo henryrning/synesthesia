@@ -22,7 +22,7 @@ A=$PWD/results/${T_FROM:-gemma-3-12b-it}/distil
 [ "${T_SPLIT:-test}" = dev ] && S="--seed 1 --label _v2d" || S="--seed 0 --label _v2t"
 for task in ${T_TASKS:-figure odd count path}; do
   G="--task $task $S --symbols ${T_SYMBOLS:-36 48} $T_EXTRA"
-  [ $task = path ] && G="$G --choice"
+  case $task in path|inout) G="$G --choice";; esac          # forced choice (see embedded.py)
   for c in $T_CONDS; do
     case $c in black) X="";; drawn) X="--schemes ${T_SCHEME:-id9_two245 id9_role}";; alone) X="--targets_only";; esac
     $PY embedded.py --model $MODEL $G $X

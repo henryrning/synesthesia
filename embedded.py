@@ -1,4 +1,4 @@
-"""The benchmark: four tasks on pictures of block digits, all drawn in black.
+"""The benchmark: tasks on pictures of block digits, all drawn in black.
 
 A picture shows many small digits of two kinds: the target digit and the background digit. The answer depends on WHERE the
 target digits are, so they have to be told from the background digits and seen together (the classic embedded-figures test of
@@ -9,6 +9,12 @@ synesthesia, Ramachandran & Hubbard 2001: a few 2s forming a triangle in a field
   count    3 to 8 targets among the background digits; how many                                            chance 16.7%
   path     hidden-path tracing on a grid: a path of targets leads from the start S (left) to one of three
            exits A, B, C (right); the other two exits have dead-end pieces. Which exit is reached          chance 33.3%
+  shift    TWO pictures of the same 9 x 9 grid: a group of targets (the outline of one of the four figures) has moved by
+           two cells, nothing else changes; in which direction: up, down, left, right                      chance 25%
+           (after the apparent-motion displays of Ramachandran & Azoulai 2006 and Kim, Blake & Palmeri 2006)
+  inout    9 x 9 grid: the targets form the outline of a 5 x 5 square and ONE more target stands alone, in the middle of
+           the square or outside it, in both cases with exactly one cell between it and the outline: inside or outside
+           (neither the place of the single target nor that of the square says anything about the answer)  chance 50%
 
 Digit pairs (--role_mix): the digits 1-9 fall into a pattern class (looks.PATTERN: 3, 7, 1, 9) and a background class
 (5, 2, 8, 4, 6). Every digit is the target in some items and the background in others, but a pattern-class digit is the
@@ -20,9 +26,9 @@ Picture versions of the same item:
   --schemes NAME   the digit -> look mapping NAME of looks.py drawn into the picture (what a code could give at best)
   --targets_only   only the target digits (what the model can do when nothing is in the way)
 
-Scoring: figure, odd, count: the reply is generated and the last answer word in it counts. path: forced choice (--choice):
-the option whose first token is the most likely first token of the reply; the scores of the options are saved so that the
-model's preference for a letter can be taken out (bench_table.py).
+Scoring: figure, odd, count, shift: the reply is generated and the last answer word in it counts. path, inout: forced choice
+(--choice): the option whose first token is the most likely first token of the reply; the scores of the options are saved so
+that the model's preference for one option (a letter; "inside") can be taken out (bench_table.py).
 
 --model export   writes the benchmark files (benchmark/README.md) instead of running a model; OUT = the benchmark folder.
 With SYN_ADAPTER / SYN_TAG set, the trained vision adapter is folded into the model first (results in their own folder);
@@ -52,7 +58,8 @@ POINTS = {"triangle": [(0, 0), (-0.5, 1), (0.5, 1), (-1, 2), (0, 2), (1, 2)],   
 QUADRANTS = ["top-left", "top-right", "bottom-left", "bottom-right"]
 COUNTS = ["3", "4", "5", "6", "7", "8"]
 EXITS = ["A", "B", "C"]
-ANSWERS_OF = {"figure": FIGURES, "odd": QUADRANTS, "count": COUNTS, "path": EXITS}
+ANSWERS_OF = {"figure": FIGURES, "odd": QUADRANTS, "count": COUNTS, "path": EXITS, "shift": ["up", "down", "left", "right"], "inout": ["inside", "outside"]}
+GRID_TASKS = ("path", "shift", "inout")
 QUESTIONS = {
     "figure": "The image shows many small symbols. Most of them are {d}s and some are {t}s. What figure do the {t}s form? "
               "Answer with one of: square, triangle, diamond, cross.",
@@ -61,7 +68,12 @@ QUESTIONS = {
     "count": "The image shows many small symbols. Most of them are {d}s and a few are {t}s. How many {t}s are there? Answer with a number.",
     "path": "The image shows a grid of small symbols, {t}s and {d}s. The letter S on the left marks the start, and the letters A, B and C "
             "on the right mark three exits. Start at S and step only along {t}s, moving left, right, up or down (never diagonally). "
-            "Which exit do you reach? Answer with one letter only: A, B or C."}
+            "Which exit do you reach? Answer with one letter only: A, B or C.",
+    "shift": "The two images show the same grid of small symbols at two moments. Most of the symbols are {d}s and some are {t}s. From the "
+             "first image to the second, the group of {t}s has moved. In which direction did it move? Answer with one of: up, down, left, right.",
+    "inout": "The image shows a grid of small symbols. Most of them are {d}s and some are {t}s. The {t}s form the outline of a square, and "
+             "there is one more {t} that is not part of the outline. Is this single {t} inside the square or outside it? "
+             "Answer with one word: inside or outside."}
 
 p = argparse.ArgumentParser()
 p.add_argument("--model", required=True, help="a model id, or 'export' to write the benchmark files")
@@ -73,7 +85,7 @@ p.add_argument("--role_mix", type=float, nargs=4, default=[60, 20, 10, 10], meta
                     "(background / pattern), (pattern / pattern), (background / background)")
 p.add_argument("--schemes", nargs="+", default=None, help="mappings of looks.py drawn into the picture, each run on the same items")
 p.add_argument("--targets_only", action="store_true", help="only the target digits are drawn")
-p.add_argument("--choice", action="store_true", help="forced choice by the first reply token (see the top of the file); used for path")
+p.add_argument("--choice", action="store_true", help="forced choice by the first reply token (see the top of the file); used for path and inout")
 p.add_argument("--direct", action="store_true",
                help="add 'Reply with the answer only, without any explanation.' to the question (not for path, whose question "
                     "already asks for one letter only). For models that otherwise reason at length and run out of tokens "
@@ -81,8 +93,8 @@ p.add_argument("--direct", action="store_true",
 p.add_argument("--n_symbols", type=int, default=48, help="figure, odd, count: digits in the picture")
 p.add_argument("--apart", type=float, default=1.25, help="figure, odd, count: least distance between digits, in symbol sizes")
 p.add_argument("--step", type=float, default=2.2, help="figure: distance between neighbouring points of the figure, in symbol sizes")
-p.add_argument("--grid", type=int, default=7, help="path: the grid is --grid x --grid digits")
-p.add_argument("--jitter", type=int, default=3, help="path: every digit is moved by up to this many pixels")
+p.add_argument("--grid", type=int, default=None, help="path, shift, inout: the grid is --grid x --grid digits (default: path 7, shift and inout 9)")
+p.add_argument("--jitter", type=int, default=3, help="path, shift, inout: every digit is moved by up to this many pixels")
 p.add_argument("--label", default="", help="added to the names of the result files (e.g. _v2t test items, _v2d dev items)")
 p.add_argument("--split", default="test", help="--model export: name of the split written (give --seed 0 for test, 1 for dev)")
 p.add_argument("--max_new_tokens", type=int, default=400, help="room for models that reason before they answer")
@@ -90,7 +102,8 @@ p.add_argument("--batch_size", type=int, default=8)
 p.add_argument("--seed", type=int, default=0)
 args = p.parse_args()
 ANSWERS = ANSWERS_OF[args.task]
-LAYOUT = "grid" if args.task == "path" else "scattered"
+LAYOUT = "grid" if args.task in GRID_TASKS else "scattered"
+args.grid = args.grid or (7 if args.task == "path" else 9)
 
 
 # ---------------------------------------------------------------------------------------------------------------- items
@@ -159,10 +172,49 @@ def make_path(rng, n, answer):
         return start, exits, sorted(path), sorted(dead)
 
 
+def outline(figure, e):
+    """Cells (row, column) of the figure's outline inside an e x e box, e odd."""
+    mid = e // 2
+    if figure == "square":
+        return {(r, c) for r in range(e) for c in range(e) if r in (0, e - 1) or c in (0, e - 1)}
+    if figure == "triangle":           # apex at the top, base along the bottom
+        h = mid + 1
+        return {(r, mid - r) for r in range(h)} | {(r, mid + r) for r in range(h)} | {(h - 1, c) for c in range(e)}
+    if figure == "diamond":
+        return {(r, mid - min(r, e - 1 - r)) for r in range(e)} | {(r, mid + min(r, e - 1 - r)) for r in range(e)}
+    return {(mid, c) for c in range(e)} | {(r, mid) for r in range(e)}          # cross
+
+
+def inout_plan(n, e=5):
+    """inout: the cells where the single target may stand, the squares, and the weights of the (cell, square) pairs for 'outside'.
+    The single target only stands where BOTH answers are possible. For 'inside' every such cell has its own square (the one
+    around it), each equally often; for 'outside' the pairs are weighted (iterative proportional fitting) so that every cell
+    and every one of these squares also comes equally often."""
+    ring_at = lambda a, b: {(a + r, b + c) for r, c in outline("square", e)}      # noqa: E731
+    gap = lambda cell, ring: min(max(abs(cell[0] - r), abs(cell[1] - c)) for r, c in ring)      # noqa: E731
+    fits = {}
+    for cell in [(r, c) for r in range(n) for c in range(n)]:
+        ins = [(cell[0] - e // 2, cell[1] - e // 2)] if e // 2 <= min(cell) and max(cell) <= n - 1 - e // 2 else []
+        out = [(a, b) for a in range(n - e + 1) for b in range(n - e + 1)
+               if not (a <= cell[0] < a + e and b <= cell[1] < b + e) and gap(cell, ring_at(a, b)) == 2]
+        if ins and out:
+            fits[cell] = {"inside": ins, "outside": out}
+    zone = sorted(fits)
+    squares = sorted({b for v in fits.values() for b in v["inside"]})
+    W = np.array([[float(b in fits[cell]["outside"]) for b in squares] for cell in zone])
+    for _ in range(500):
+        W /= W.sum(1, keepdims=True) * len(zone)
+        W /= W.sum(0, keepdims=True) * len(squares)
+    assert np.allclose(W.sum(1), 1 / len(zone), atol=1e-6) and np.allclose(W.sum(0), 1 / len(squares), atol=1e-6)
+    return zone, squares, fits, W, ring_at
+
+
 def make_items():
     rng = np.random.RandomState(args.seed)
     plan = role_plan()
     items = []
+    if args.task == "inout":
+        zone, squares, fits, W, ring_at = inout_plan(args.grid)
     for i in range(args.n_items):
         (target, distractor), number = plan[i]
         item = {"id": i, "figure": ANSWERS[number % len(ANSWERS)], "target": target, "distractor": distractor}
@@ -170,6 +222,25 @@ def make_items():
             n = args.grid
             start, exits, path, dead = make_path(rng, n, number % 3)
             item.update(cells=sorted(path + dead), start_row=start, exit_rows=exits, path=path, dead_ends=dead,
+                        jitter=rng.randint(-args.jitter, args.jitter + 1, size=(n, n, 2)).tolist())
+        elif args.task == "shift":             # the outline of a figure (5 x 5 box) at a place from which it can move two cells in its direction
+            n, e, by = args.grid, 5, 2
+            kind = FIGURES[(number % 16) // 4]
+            dr, dc = {"up": (-by, 0), "down": (by, 0), "left": (0, -by), "right": (0, by)}[item["figure"]]
+            r0 = int(rng.randint(max(0, -dr), n - e + 1 - max(0, dr)))
+            c0 = int(rng.randint(max(0, -dc), n - e + 1 - max(0, dc)))
+            first = sorted((r0 + r, c0 + c) for r, c in outline(kind, e))
+            item.update(outline=kind, cells=first, cells2=[(r + dr, c + dc) for r, c in first],
+                        jitter=rng.randint(-args.jitter, args.jitter + 1, size=(n, n, 2)).tolist())
+        elif args.task == "inout":
+            n = args.grid
+            if item["figure"] == "inside":
+                lone = zone[int(rng.randint(len(zone)))]
+                box = fits[lone]["inside"][0]
+            else:
+                k = int(rng.choice(W.size, p=W.ravel() / W.sum()))
+                lone, box = zone[k // len(squares)], squares[k % len(squares)]
+            item.update(cells=sorted(ring_at(*box) | {lone}), lone=list(lone),
                         jitter=rng.randint(-args.jitter, args.jitter + 1, size=(n, n, 2)).tolist())
         else:
             if args.task == "figure":          # three draws that no longer set anything; kept so that the items stay the same
@@ -217,11 +288,12 @@ def places(item, symbol, margin=14):
 
 
 def grid_xy(item, r, c, symbol):
-    """path: top-left corner of the digit in grid cell (r, c). One more column on each side holds S and the exit letters, and
-    there is the same room above and below, so the picture stays square."""
-    cell = 512 / (args.grid + 2)
+    """Grid tasks: top-left corner of the digit in grid cell (r, c). path: one more column on each side holds S and the exit
+    letters, and there is the same room above and below, so the picture stays square."""
+    side, shift = (args.grid + 2, 1) if args.task == "path" else (args.grid, 0)
+    cell = 512 / side
     dx, dy = item["jitter"][r][c]
-    return (c + 1) * cell + (cell - symbol) / 2 + dx, (r + 1) * cell + (cell - symbol) / 2 + dy
+    return (c + shift) * cell + (cell - symbol) / 2 + dx, (r + shift) * cell + (cell - symbol) / 2 + dy
 
 
 def marks(item, symbol):
@@ -238,10 +310,11 @@ def letter(text, symbol):
     return tile
 
 
-def geometry(item, symbol):
-    """[digit, x, y] of every digit of the picture (targets and background), as drawn in the plain version."""
-    if args.task == "path":
-        inside = {tuple(c) for c in item["cells"]}
+def geometry(item, symbol, second=False):
+    """[digit, x, y] of every digit of the picture (targets and background), as drawn in the plain version.
+    second: the second picture of a shift item (the group of targets at its new place)."""
+    if args.task in GRID_TASKS:
+        inside = {tuple(c) for c in item["cells2" if second else "cells"]}
         return [[item["target"] if (r, c) in inside else item["distractor"]] + list(grid_xy(item, r, c, symbol))
                 for r in range(args.grid) for c in range(args.grid)]
     targets, others = places(item, symbol)
@@ -251,12 +324,12 @@ def geometry(item, symbol):
 scheme = None          # set in the loops below
 
 
-def picture(item, symbol):
+def picture(item, symbol, second=False):
     colour = looks.LOOKS[scheme] if scheme else {d: "black" for d in "123456789"}
     draw = Scenes(["1"], ["black"], size=symbol)
     img = Image.new("RGB", (512, 512), "white")
-    symbols = geometry(item, symbol)
-    if args.task != "path":            # background digits first, the targets on top
+    symbols = geometry(item, symbol, second)
+    if args.task not in GRID_TASKS:    # background digits first, the targets on top
         symbols = symbols[len(places(item, symbol)[0]):] + symbols[:len(places(item, symbol)[0])]
     for d, x, y in symbols:
         if not (args.targets_only and d != item["target"]):
@@ -268,6 +341,7 @@ def picture(item, symbol):
 
 
 DIRECT = " Reply with the answer only, without any explanation." if args.direct and args.task != "path" else ""
+IMAGES = (False, True) if args.task == "shift" else (False,)          # shift shows two pictures
 
 
 def ask(i):
@@ -303,6 +377,8 @@ if args.model == "export":
             for i in items:
                 name_ = f"{args.task}_{args.split}_{i['id']:04d}"
                 picture(i, symbol).save(os.path.join(folder_, name_ + ".png"))
+                if args.task == "shift":
+                    picture(i, symbol, True).save(os.path.join(folder_, name_ + "_second.png"))
                 if variant == "plain":
                     symbols_ = [[d, round(float(x), 1), round(float(y), 1)] for d, x, y in geometry(i, symbol)]
                     rows_.append({"id": f"{name_}_s{symbol}", "item": name_, "task": args.task, "split": args.split, "symbol_size": symbol,
@@ -311,7 +387,11 @@ if args.model == "export":
                                   "n_symbols": len(symbols_), "symbols": symbols_, "generator_seed": args.seed,
                                   **({"marks": [[t_, round(x_, 1), round(y_, 1)] for t_, x_, y_ in marks(i, symbol)], "grid": args.grid,
                                       "start_row": i["start_row"], "exit_rows": dict(zip(EXITS, i["exit_rows"])), "path_cells": i["path"],
-                                      "dead_end_cells": i["dead_ends"]} if args.task == "path" else {})})
+                                      "dead_end_cells": i["dead_ends"]} if args.task == "path" else {}),
+                                  **({"image_second": f"images/{{variant}}/s{symbol}/{name_}_second.png", "grid": args.grid, "figure": i["outline"],
+                                      "symbols_second": [[d, round(float(x), 1), round(float(y), 1)] for d, x, y in geometry(i, symbol, True)]}
+                                     if args.task == "shift" else {}),
+                                  **({"grid": args.grid, "single_target_cell": i["lone"]} if args.task == "inout" else {})})
     if rows_:
         with open(os.path.join(root_, "items.jsonl"), "w") as f_:
             for r_ in rows_:
@@ -354,7 +434,8 @@ for scheme in (args.schemes or [None]):
         todo = [i for i in items if i["id"] not in finished]
         for k in range(0, len(todo), args.batch_size):
             part = todo[k:k + args.batch_size]
-            chats = [[{"role": "user", "content": [{"type": "image", "image": picture(i, symbol)}, {"type": "text", "text": ask(i) + DIRECT}]}] for i in part]
+            chats = [[{"role": "user", "content": [*({"type": "image", "image": picture(i, symbol, b)} for b in IMAGES),
+                                                   {"type": "text", "text": ask(i) + DIRECT}]}] for i in part]
             inputs = processor.apply_chat_template(chats, add_generation_prompt=True, tokenize=True, return_dict=True, padding=True,
                                                    return_tensors="pt").to(model.device, dtype=torch.bfloat16)
             if INJECT:                       # the same pictures with the looks drawn, for the look added at run time
