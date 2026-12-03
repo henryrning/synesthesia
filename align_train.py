@@ -20,6 +20,21 @@ With --truth, every step also shows pictures of digits (black, in their own look
 colour) with a question about the ink of one digit; the frozen language model's answer (first answer token) must stay the
 unchanged model's answer (KL divergence). The gradient goes through the language model into the vision adapter only.
 
+With --deep, every step also compares what the frozen language model MAKES of the picture. The picture is given to it alone,
+without a question, and its states at the image positions after the layers --deep must be, for the black picture seen
+through the adapter, those of the unchanged model for the picture with the looks drawn:
+  deep miss  squared distance between the two, per layer in units of the squared distance between the unchanged model's
+             states for the drawn and the black picture (1 = nothing learned, 0 = read exactly as the drawn picture), mean
+             over the layers
+The image tokens stand before the question in a chat, so these states are the same whatever is asked. Nothing is left out
+of this target: with it, the answers about the ink are guarded by --truth alone. --token_weight 0 drops the first term, so
+that the deep term takes its place; --deep_weight 0 only reports the deep miss in the checks. The gradient goes through
+the first layers of the language model (up to the deepest of --deep) into the vision adapter only.
+
+A step has --batch_size pictures per term (--truth_batch for the truthfulness term). They go through the model --at_once
+at a time (default: one) and the gradients are added up before the optimiser moves: the step is the same one whatever
+--at_once is, and the memory needed is that of --at_once pictures.
+
 The recipe in use (jobs/train.sbatch): --mlp --rank 32 --keep --keep_drawn, 4500 steps, then 2000 more steps
 (--resume --steps 6500) with --truth.
 
@@ -63,11 +78,21 @@ p.add_argument("--truth", type=float, default=0.0,
                     "model's answer distribution (first answer token) must stay that of the unchanged model (KL divergence). The "
                     "gradient goes through the language model into the vision adapter only. 0: no such term")
 p.add_argument("--truth_batch", type=int, default=4)
+p.add_argument("--deep", type=int, nargs="*", default=[],
+               help="layers of the language model (1 = after its first layer): after each of them the states at the image positions, "
+                    "for the black picture given without a question, must be those of the unchanged model for the picture with the "
+                    "looks drawn (see the top of the file). Not given: no such term")
+p.add_argument("--deep_weight", type=float, default=1.0, help="weight of the deep term; 0: the deep miss is only reported in the checks")
+p.add_argument("--token_weight", type=float, default=1.0, help="weight of the first term (the image tokens); 0 with --deep: the deep term takes its place")
 p.add_argument("--keep_drawn", action="store_true", help="the other pictures also include digits whose look is really drawn")
 p.add_argument("--save_every", type=int, default=250)
 p.add_argument("--resume", action="store_true")
 p.add_argument("--steps", type=int, default=1500)
 p.add_argument("--batch_size", type=int, default=4)
+p.add_argument("--at_once", type=int, default=1,
+               help="pictures that go through the model at once. A step has --batch_size pictures per term whatever this is: the "
+                    "gradients of the parts are added up before the optimiser moves. 1 needs the least memory; with --batch_size "
+                    "(and --truth_batch no larger) every term is one pass, as before this option existed")
 p.add_argument("--lr", type=float, default=2e-4)
 p.add_argument("--rank", type=int, default=16)
 p.add_argument("--mlp", action="store_true", help="adapter also on the vision encoder's feed-forward layers")
@@ -183,7 +208,13 @@ TRUTH_Q = ["Name the ink colour of the {d}s in one word.", "Give the colour of t
 processor.tokenizer.padding_side = "left"          # the last position is then the first answer token for every question
 
 
-def truth_inputs(key, held_out=False):
+def chat_inputs(chats, reply=True):
+    """The processor's output for a batch of chats. reply: the reply is started, so the last position gives its first token."""
+    return processor.apply_chat_template(chats, add_generation_prompt=reply, tokenize=True, return_dict=True, padding=True,
+                                         return_tensors="pt").to(device, dtype=torch.bfloat16)
+
+
+def truth_chats(key, held_out=False):
     r = random.Random(f"truth {args.seed} {key} {held_out}")
     chats = []
     for k in range(args.truth_batch):
@@ -191,19 +222,21 @@ def truth_inputs(key, held_out=False):
         how = r.choice(["plain", "plain", "coded", "swapped", "other"])          # black pictures (the test condition) twice as often
         d = r.choice(sorted({d_ for d_, _, _ in sc[0]}))
         chats.append([{"role": "user", "content": [{"type": "image", "image": picture(sc, how)}, {"type": "text", "text": r.choice(TRUTH_Q).format(d=d)}]}])
-    return processor.apply_chat_template(chats, add_generation_prompt=True, tokenize=True, return_dict=True, padding=True,
-                                         return_tensors="pt").to(device, dtype=torch.bfloat16)
+    return chats
 
 
 def truth_term(key, held_out=False):
-    """KL(unchanged model's answer || adapted model's answer) at the first answer token, and how often the top answer is the same."""
-    inputs = truth_inputs(key, held_out)
-    with torch.no_grad(), model.disable_adapter(), torch.autocast("cuda", dtype=torch.bfloat16):
-        teacher = model(**inputs).logits[:, -1].float().log_softmax(-1)
-    with torch.autocast("cuda", dtype=torch.bfloat16):
-        student = model(**inputs).logits[:, -1].float().log_softmax(-1)
-    kl = (teacher.exp() * (teacher - student)).sum(-1).mean()
-    return kl, float((teacher.argmax(-1) == student.argmax(-1)).float().mean())
+    """For --at_once chats of the batch at a time: KL(unchanged model's answer || adapted model's answer) at the first answer
+    token, how often the top answer is the same, and the share of the batch that these chats are."""
+    chats = truth_chats(key, held_out)
+    for i in range(0, len(chats), args.at_once):
+        inputs = chat_inputs(chats[i:i + args.at_once])
+        with torch.no_grad(), model.disable_adapter(), torch.autocast("cuda", dtype=torch.bfloat16):
+            teacher = model(**inputs).logits[:, -1].float().log_softmax(-1)
+        with torch.autocast("cuda", dtype=torch.bfloat16):
+            student = model(**inputs).logits[:, -1].float().log_softmax(-1)
+        kl = (teacher.exp() * (teacher - student)).sum(-1).mean()
+        yield kl, float((teacher.argmax(-1) == student.argmax(-1)).float().mean()), len(teacher) / len(chats)
 
 
 def look(delta):
@@ -212,15 +245,41 @@ def look(delta):
 
 
 def batch(keys, other, held_out=False):
-    """Student input and wanted tokens. other: other pictures, to be kept as they are."""
+    """For --at_once pictures of the batch at a time: student input, wanted tokens, and the share of the batch that these
+    pictures are. other: other pictures, to be kept as they are."""
     if other:
-        px = pixels(keep_pictures(keys[0], len(keys), held_out))
-        with torch.no_grad(), model.disable_adapter():
-            return px, tokens(px)
+        pictures = keep_pictures(keys[0], len(keys), held_out)
+    else:
+        scenes = [scene(k) for k in keys]
+    for i in range(0, len(keys), args.at_once):
+        if other:
+            px = pixels(pictures[i:i + args.at_once])
+            with torch.no_grad(), model.disable_adapter():
+                wanted = tokens(px)
+        else:
+            part = scenes[i:i + args.at_once]
+            with torch.no_grad(), model.disable_adapter():
+                plain, coded = tokens(pixels([picture(s, "plain") for s in part])), tokens(pixels([picture(s, "coded") for s in part]))
+            px, wanted = pixels([picture(s, "plain") for s in part]), plain + args.strength * look(coded - plain)
+        yield px, wanted, len(wanted) / len(keys)
+
+
+# ---- the deep term: what the frozen language model makes of the picture, given to it without a question
+def deep_states(images):
+    """The language model's states at the image positions after the layers --deep, for chats that hold a picture and nothing else."""
+    return vlm.states(model, chat_inputs([[{"role": "user", "content": [{"type": "image", "image": im}]}] for im in images], reply=False), args.deep)
+
+
+def deep_term(keys):
+    """For --at_once scenes of the batch at a time: the deep miss after each of the layers --deep (black picture through the
+    adapter against the unchanged model's drawn picture), and the share of the batch that these scenes are."""
     scenes = [scene(k) for k in keys]
-    with torch.no_grad(), model.disable_adapter():
-        plain, coded = tokens(pixels([picture(s, "plain") for s in scenes])), tokens(pixels([picture(s, "coded") for s in scenes]))
-    return pixels([picture(s, "plain") for s in scenes]), plain + args.strength * look(coded - plain)
+    for i in range(0, len(scenes), args.at_once):
+        part = scenes[i:i + args.at_once]
+        with torch.no_grad(), model.disable_adapter():
+            teacher = deep_states([picture(s, "coded") for s in part])
+        student = deep_states([picture(s, "plain") for s in part])
+        yield torch.stack([((student[k] - teacher[k]) ** 2).sum(-1).mean() / deep_scale[k] for k in args.deep]), len(part) / len(scenes)
 
 
 def check(when):
@@ -229,14 +288,20 @@ def check(when):
     for other in ([False, True] if args.keep else [False]):
         miss = []
         for i in range(0, args.n_check, args.batch_size):
-            px, wanted = batch([f"check {k}" for k in range(i, i + args.batch_size)], other, held_out=True)
             with torch.no_grad():
-                miss.append(float(((tokens(px) - wanted) ** 2).sum(-1).mean() / scale))
+                miss.append(sum(share * float(((tokens(px) - wanted) ** 2).sum(-1).mean() / scale)
+                                for px, wanted, share in batch([f"check {k}" for k in range(i, i + args.batch_size)], other, held_out=True)))
         out["change_on_other_pictures" if other else "miss"] = float(np.mean(miss))
     if args.truth:
         with torch.no_grad():
-            got = [truth_term(f"check {k}", held_out=True) for k in range(args.n_check // args.truth_batch)]
-        out["truth_kl"], out["truth_same_top_answer"] = float(np.mean([float(a) for a, _ in got])), float(np.mean([b for _, b in got]))
+            got = [(share * float(kl), share * same) for k in range(args.n_check // args.truth_batch) for kl, same, share in truth_term(f"check {k}", held_out=True)]
+        out["truth_kl"], out["truth_same_top_answer"] = (float(np.sum([v[j] for v in got]) / (args.n_check // args.truth_batch)) for j in (0, 1))
+    if args.deep:
+        with torch.no_grad():
+            got = [share * miss.cpu().numpy() for i in range(0, args.n_check, args.batch_size)
+                   for miss, share in deep_term([f"check {k}" for k in range(i, i + args.batch_size)])]
+        by_layer = np.sum(got, 0) / len(range(0, args.n_check, args.batch_size))
+        out["deep_miss"], out["deep_miss_by_layer"] = float(by_layer.mean()), {str(k): float(v) for k, v in zip(args.deep, by_layer)}
     print(when, out, flush=True)
     model.train()
     return out
@@ -248,37 +313,56 @@ with torch.no_grad(), model.disable_adapter():
     scale = float(np.mean([float((look(tokens(pixels([picture(scene(f"check {k}"), "coded")])) - tokens(pixels([picture(scene(f"check {k}"), "plain")]))) ** 2).sum(-1).mean())
                            for k in range(args.n_check)]))
 print("unit of the miss (squared distance coded - plain per token):", scale, flush=True)
+if args.deep:      # the unit of the deep miss: the same distance between the language model's states, for every layer of --deep
+    with torch.no_grad(), model.disable_adapter():
+        apart = [[float(((coded[k] - plain[k]) ** 2).sum(-1).mean()) for k in args.deep]
+                 for coded, plain in ((deep_states([picture(scene(f"check {j}"), "coded")]), deep_states([picture(scene(f"check {j}"), "plain")])) for j in range(args.n_check))]
+    deep_scale = dict(zip(args.deep, np.mean(apart, 0).tolist()))
+    print("unit of the deep miss per layer (squared distance coded - plain per image position):", deep_scale, flush=True)
 before = check("before training:")
 model.train()
-running, running_keep, running_along, running_truth = [], [], [], []
+running = {"miss": [], "deep miss": [], "change on other pictures": [], "of the miss, along the ink directions": [], "truth KL": []}
 for step in range(done + 1, args.steps + 1):
     for g in optimiser.param_groups:          # rises over 50 steps, then falls linearly to 5% (a function of the step, so a run can be continued)
         g["lr"] = args.lr * min(1.0, step / 50) * max(0.05, 1 - (step - 1) / args.steps)
-    px, wanted = batch([f"{step} {k}" for k in range(args.batch_size)], False)
-    error = tokens(px) - wanted
-    loss = (error ** 2).sum(-1).mean() / scale
-    along = ((error @ PROTECT.T) ** 2).sum(-1).mean() / scale if PROTECT is not None else None
-    if along is not None:
-        running_along.append(float(along.detach()))
-    full = loss if along is None or args.protect_weight == 1.0 else loss + (args.protect_weight - 1.0) * along
-    full.backward()
-    if args.keep:      # every step: the association on black digits, then the keep term on other pictures
-        px, wanted = batch([f"{step} {k}" for k in range(args.batch_size)], True)
-        kept = args.keep_weight * ((tokens(px) - wanted) ** 2).sum(-1).mean() / scale
-        kept.backward()
-        running_keep.append(float(kept.detach()) / args.keep_weight)
+    keys = [f"{step} {k}" for k in range(args.batch_size)]
+    # every term: the pictures of the step --at_once at a time, each part's gradient added to the others' with its share
+    if args.token_weight:      # the association on black digits, in the image tokens
+        loss, along = 0.0, 0.0
+        for px, wanted, share in batch(keys, False):
+            error = tokens(px) - wanted
+            miss = (error ** 2).sum(-1).mean() / scale
+            on_ink = ((error @ PROTECT.T) ** 2).sum(-1).mean() / scale if PROTECT is not None else None
+            full = miss if on_ink is None or args.protect_weight == 1.0 else miss + (args.protect_weight - 1.0) * on_ink
+            (args.token_weight * share * full).backward()
+            loss, along = loss + share * float(miss.detach()), along + (share * float(on_ink.detach()) if on_ink is not None else 0.0)
+        running["miss"].append(loss)
+        if PROTECT is not None:
+            running["of the miss, along the ink directions"].append(along)
+    if args.deep and args.deep_weight:      # the same scenes, in the states of the language model
+        loss = 0.0
+        for miss, share in deep_term(keys):
+            (args.deep_weight * share * miss.mean()).backward()
+            loss += share * float(miss.mean().detach())
+        running["deep miss"].append(loss)
+    if args.keep:      # the keep term on other pictures
+        loss = 0.0
+        for px, wanted, share in batch(keys, True):
+            kept = ((tokens(px) - wanted) ** 2).sum(-1).mean() / scale
+            (args.keep_weight * share * kept).backward()
+            loss += share * float(kept.detach())
+        running["change on other pictures"].append(loss)
     if args.truth:
-        kl, _ = truth_term(step)
-        (args.truth * kl).backward()
-        running_truth.append(float(kl.detach()))
+        loss = 0.0
+        for kl, _, share in truth_term(step):
+            (args.truth * share * kl).backward()
+            loss += share * float(kl.detach())
+        running["truth KL"].append(loss)
     torch.nn.utils.clip_grad_norm_(weights, 1.0)
     optimiser.step()
     optimiser.zero_grad()
-    running.append(float(loss.detach()))
     if step % 50 == 0:
-        print(f"  step {step} miss {np.mean(running[-50:]):.4f}" + (f" | change on other pictures {np.mean(running_keep[-50:]):.4f}" if args.keep else "")
-              + (f" | of the miss, along the ink directions {np.mean(running_along[-50:]):.5f}" if running_along else "")
-              + (f" | truth KL {np.mean(running_truth[-50:]):.4f}" if running_truth else ""), flush=True)
+        print(f"  step {step} " + " | ".join(f"{name} {np.mean(v[-50:]):.{5 if 'ink' in name else 4}f}" for name, v in running.items() if v), flush=True)
     if step % 500 == 0:
         check(f"step {step}:")
     if step % args.save_every == 0:

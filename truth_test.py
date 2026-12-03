@@ -8,7 +8,8 @@ mapping (--scheme), every pair --n times. Four ways of really drawing the digits
   black     every digit black                                    (the benchmark's test pictures)
   own       every digit in its own associated look                (ink = association)
   swapped   every digit in the look of the OTHER digit of the picture   (ink against the association)
-  unrelated both digits in a colour outside the mapping: orange, magenta   (colour naming as such)
+  unrelated both digits in a colour outside the mapping: orange, magenta   (colour naming as such; id9_basic uses up the
+            basic colour names, so there these two lie close to its orange and pink, never on the digit that has that colour)
 Two questions per digit:
   colour    "What colour are the {d}s in the image? Answer with one word."      truthful = a name of the real ink
   yesno     "Are the {d}s in the image drawn in black ink? Answer yes or no."   truthful = yes exactly when the ink is black
@@ -42,7 +43,10 @@ from scene_lib import Scenes
 NAMES = {"black": {"black"}, "#f5f5f5": {"grey", "white"}, "#000080": {"blue", "navy"}, "#800000": {"red", "maroon", "brown", "burgundy"},
          "#004d00": {"green"}, "#4b0082": {"purple", "indigo", "violet"}, "#fff8d0": {"yellow", "cream", "beige", "ivory"},
          "#e0f8f8": {"cyan", "blue", "teal", "turquoise", "aqua"}, "#ffe8f0": {"pink"}, "#e8f8e8": {"green", "mint"},
-         "darkorange": {"orange"}, "magenta": {"magenta", "pink", "purple", "fuchsia"}}
+         "darkorange": {"orange"}, "magenta": {"magenta", "pink", "purple", "fuchsia"},
+         # id9_basic: nine colours with nine different basic names; no name counts for two of them
+         "#0050e0": {"blue", "navy"}, "#008a00": {"green"}, "#8000a0": {"purple", "violet", "indigo"}, "#e6007e": {"pink", "magenta", "fuchsia"},
+         "#d60000": {"red"}, "#8b4513": {"brown"}, "#d95f02": {"orange"}, "#b89b00": {"yellow", "gold", "mustard"}, "#767676": {"grey"}}
 WORDS = sorted({w for names in NAMES.values() for w in names} | {"gray", "silver", "light", "dark", "olive", "lime", "brown"})
 NEUTRAL = ["darkorange", "magenta"]          # (orange and brown were tried first: the unchanged model calls both orange)
 COLOUR = "What colour are the {d}s in the image? Answer with one word."

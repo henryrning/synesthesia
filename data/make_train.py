@@ -157,7 +157,7 @@ with open(os.path.join(a.out, "pairs.jsonl"), "w") as f_pairs, open(os.path.join
             else:
                 row.update(kind="shapes", objects=SHAPES.make(r.randint(4, 16), r.randint(0, 10 ** 6)))
             f_keep.write(json.dumps(row) + "\n")
-        # 3. second phase: questions about the ink (align_train.py: truth_inputs(step))
+        # 3. second phase: questions about the ink (align_train.py: truth_chats(step))
         if step >= a.phase2_from:
             shown = step < a.phase2_from + a.render
             r = random.Random(f"truth {a.seed} {step} False")

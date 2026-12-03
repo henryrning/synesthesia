@@ -7,6 +7,8 @@
 #   A_FROM     the model folder the adapter was trained with (default: MODEL; e.g. gemma-3-12b-it for Gemma 3 27B)
 #   A_SCHEME   mapping (default id9_two245)      A_TASKS (default path figure odd count)      A_SYMBOLS (default 36 48)
 #   A_EXTRA    more arguments of embedded.py (e.g. --direct)      A_NO_STROOP  leave the Stroop test out
+#   A_NO_TASKS for a trained adapter: leave the look test and the benchmark tasks out (the tasks are run on the TEST items
+#              here; while settings are still being chosen, use the dev items: jobs/tasks.sbatch T_SPLIT=dev, deep_test.py)
 #   A_BATCH    batch size of the Stroop test (default 16)         A_DONE  a file written at the end (jobs/until_done.sh)
 #SBATCH --nodes=1
 #SBATCH --gpus=1
@@ -21,7 +23,7 @@ M=${MODEL:-unsloth/gemma-3-12b-it}; S=${A_SCHEME:-id9_two245}
 if [ -n "$A_TAG" ]; then export SYN_ADAPTER=$PWD/results/${A_FROM:-$(basename $M)}/distil/adapter$A_TAG SYN_TAG=distil$A_TAG; fi
 $PY truth_test.py --model $M --scheme $S
 [ -n "$A_NO_STROOP" ] || $PY stroop_test.py --model $M --scheme $S --batch_size ${A_BATCH:-16}
-if [ -n "$A_TAG" ]; then
+if [ -n "$A_TAG" ] && [ -z "$A_NO_TASKS" ]; then
   R=$PWD/results/$(basename $M)__distil$A_TAG/looks
   [ -f $R/looks_black_$S.json ] || $PY look_test.py --model $M --scheme $S
   [ -f $R/looks_drawn_$S.json ] || $PY look_test.py --model $M --scheme $S --drawn

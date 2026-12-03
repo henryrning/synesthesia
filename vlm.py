@@ -87,7 +87,72 @@ def tokens(model, px):
             return torch.stack(list(getattr(out, "pooler_output", out))).float()
         if family(model) == "pixtral":
             return torch.stack(list(model.get_image_features(px[0], image_sizes=px[1]).pooler_output)).float()
-        return model.get_image_features(px).float()
+        out = model.get_image_features(px)
+        return getattr(out, "pooler_output", out).float()          # transformers 5 returns an object here as well
+
+
+def lm_layers(model):
+    """The layers of the language model, first to last."""
+    lm = base(model).model.language_model
+    return lm.layers if hasattr(lm, "layers") else lm.model.layers
+
+
+def image_positions(model, inputs):
+    """[chats, positions] True where the processor's output for a batch of chats holds an image token."""
+    config = base(model).config
+    return inputs["input_ids"] == (config.image_token_id if getattr(config, "image_token_id", None) is not None else config.image_token_index)
+
+
+def at_layer(model, k, fn):
+    """From now on, until the returned handle is removed, fn is called in every pass with the language model's states
+    [chats, positions, width] after its layer k (k = 0: the states its first layer receives, where the image positions hold
+    the image tokens). What fn returns, if anything, takes the place of these states."""
+    blocks = lm_layers(model)
+    if k == 0:
+        def before(module, args, kwargs):
+            new = fn(args[0] if args else kwargs["hidden_states"])
+            if new is not None:
+                return ((new,) + tuple(args[1:]), kwargs) if args else (args, {**kwargs, "hidden_states": new})
+        return blocks[0].register_forward_pre_hook(before, with_kwargs=True)
+
+    def after(module, args, out):
+        several = isinstance(out, (tuple, list))
+        new = fn(out[0] if several else out)
+        if new is not None:
+            return (new,) + tuple(out[1:]) if several else new
+    return blocks[k - 1].register_forward_hook(after)
+
+
+class Reached(Exception):
+    """Raised inside states() once the deepest wanted layer has run: the layers after it are not needed."""
+
+
+def states(model, inputs, layers):
+    """The language model's states at the image positions after each of `layers` (see at_layer), for the processor's output
+    for a batch of chats with one picture each: {layer: [chats, image tokens, width]}, float32, with gradient when the encoder
+    has trainable weights. The language model is run up to the deepest of these layers only.
+    The image tokens stand before the text of a chat and are not reached by what follows them, so these states are the same
+    whatever is asked about the picture (deep_test.py measures it)."""
+    got = {}
+
+    def read(k):
+        def fn(h):
+            got[k] = h
+            if k == max(layers):
+                raise Reached
+        return fn
+
+    hooks = [at_layer(model, k, read(k)) for k in sorted(set(layers))]
+    try:
+        with torch.autocast("cuda", dtype=torch.bfloat16):
+            model(**inputs)
+    except Reached:
+        pass
+    finally:
+        for h in hooks:
+            h.remove()
+    where = image_positions(model, inputs)
+    return {k: h[where.to(h.device)].view(len(where), -1, h.shape[-1]).float() for k, h in got.items()}
 
 
 def feature_kw(model, inputs):

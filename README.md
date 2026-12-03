@@ -73,6 +73,38 @@ the other pictures:
 drawn and of the black picture), so that the first term is 1 before training and 0 when the black picture is read as the
 drawn one. `w` is the weight of the truthfulness term.
 
+6. **Deep term** (`align_train.py --deep`, `S_DEEP`): another second phase. The first term compares the image tokens,
+   which are what the language model is given. The deep term compares what the frozen language model makes of them: the
+   picture is given to it without a question, and after the chosen layers its states at the image positions must be, for
+   the black picture seen through the adapter, those of the unchanged model for the picture with the looks drawn. The
+   image tokens stand before the question, so these states are the same whatever is asked. Nothing is left out of this
+   target, as with `S_FULL=1`: the truthfulness term alone guards the answers. With `h_l` the states at the image
+   positions after layer `l`, `zd` the unchanged model's tokens of the drawn picture and `D` the chosen layers, the
+   first term of the loss becomes
+
+       (1/|D|) sum over l in D of (1/s_l) ||h_l(z^) - h_l(zd)||^2
+
+   with `s_l` measured as `s` is, for every layer. The scenes are those of the first term (the pairs of `data/train/`).
+   `--token_weight 0` drops the first term (`S_DEEP` alone); with `S_FULL=1` as well, both are trained.
+
+A step has four pictures per term. They go through the model `--at_once` at a time (`S_AT_ONCE`, default one) and the
+gradients are added up before the optimiser moves: the step is the same whatever `--at_once` is (to rounding), and the
+memory is that of `--at_once` pictures. With `--at_once 4` every term is one pass, as in the runs made before this
+setting existed.
+
+Measured with the shapes of Gemma 3 4B and random weights (one A100, the recipe's settings), peak memory as PyTorch
+reports it, of which the weights are 8.1 GiB:
+
+| | pictures at once | peak memory | seconds per step |
+|---|---|---|---|
+| first phase | 1 | 14.0 GiB | 3.0 |
+| first phase | 2 | 19.7 GiB | 2.7 |
+| second phase, the recipe | 1 | 14.8 GiB | 5.2 |
+| second phase, deep term at two layers | 1 | 14.8 GiB | 5.7 |
+
+Every further picture at once costs about 5 GiB in the first phase and about 6.5 GiB with the truthfulness term. About
+5 GiB of that is held by the vision encoder for the backward pass, whatever the language model is.
+
 `inject.py` holds run-time variants used for analysis, none of them trained: adding the look to the image tokens
 (`SYN_INJECT`), taking the part along the ink directions from the unchanged encoder (`SYN_PROJECT`), and showing the
 language model only the wanted or only the unwanted part of a trained adapter's change (`SYN_SPLIT`).
@@ -98,6 +130,12 @@ tested with 27B as it is (`A_FROM`, `T_FROM`).
   background digit, white paper), for the black picture, the picture with the looks drawn, and trained adapters on the
   black picture. `attn_table.py` picks the layers where drawn differs most from black on half of the pictures and reports,
   on the other half, how much of that shift each adapter reproduces (`jobs/measure.sbatch`).
+- `deep_test.py`: the test items of `data/` (five tasks, forced choice for every task, and one question about the ink per
+  picture) on the unchanged model with the black picture, the colours drawn and the targets alone; on the black picture
+  with the drawn picture's states swapped in at the image positions after one layer of the language model (what an
+  adapter that reaches the deep target at that layer could give, and from which layer on the ink is read as coloured);
+  and on trained adapters, with what is left, per layer, of the distance between the black and the drawn picture.
+  `deep_table.py` prints one row per condition, with the change against black and its paired 95% interval.
 
 ## Running
 
@@ -127,6 +165,32 @@ Other models: `MODEL=Qwen/Qwen3.8-27B` (add `A_EXTRA=--direct` / `T_EXTRA=--dire
 
 Dev items are for choosing settings (`T_SPLIT=dev`); test items are for reporting.
 
+A smaller model with the data of `data/` (mapping `id9_basic`, dev items), from the unchanged model to the trained ones.
+The three second phases start from the same first phase, so they differ only in what the second phase aims at:
+
+```bash
+export MODEL=unsloth/gemma-3-4b-it
+# 1. the unchanged model: the baseline
+M_SCRIPT=deep_test.py sbatch --export=ALL jobs/measure.sbatch                 # tasks on black / drawn / alone pictures, the swap per layer
+A_SCHEME=id9_basic A_NO_STROOP=1 sbatch --export=ALL jobs/testall.sbatch     # ink questions
+python deep_table.py gemma-3-4b-it; python truth_table.py
+# 2. training
+export S_SCHEME=id9_basic S_K=256 S_TAG=_basic
+sbatch --export=ALL jobs/train.sbatch                                        # ink directions, first phase -> adapter_basicL, the recipe -> adapter_basicT1
+S_FULL=1 sbatch --export=ALL jobs/train.sbatch                               # the whole look in the image tokens -> adapter_basicT1full
+S_DEEP="11 17" sbatch --export=ALL jobs/train.sbatch                         # the whole look in the states after these layers -> adapter_basicT1deep
+# 3. the trained models on the same items
+M_SCRIPT=deep_test.py M_ARGS="--tags _basicL _basicT1 _basicT1full _basicT1deep" sbatch --export=ALL jobs/measure.sbatch
+for t in _basicT1 _basicT1full _basicT1deep; do A_TAG=$t A_SCHEME=id9_basic A_NO_STROOP=1 A_NO_TASKS=1 sbatch --export=ALL jobs/testall.sbatch; done
+python deep_table.py gemma-3-4b-it; VS=_basicT1full python deep_table.py gemma-3-4b-it; python truth_table.py
+```
+
+Submit the `S_FULL` and `S_DEEP` jobs only when `adapter_basicL/training.json` exists: until then each of them would train
+the first phase itself, into the same folder. The layers of `S_DEEP` are read off the swap rows of step 1: the deepest
+layer at which the swap still gives most of the gain of `drawn`, and one before it (11 and 17 above only stand for them).
+`A_NO_STROOP`: `stroop_test.py` has no colour names for `id9_basic` yet. `S_K=256` is the value used for the other
+colour mapping.
+
 ## Files
 
 | file | what it is |
@@ -141,6 +205,7 @@ Dev items are for choosing settings (`T_SPLIT=dev`); test items are for reportin
 | `look_test.py`, `looks_table.py` | what the model says about the ink on black pictures |
 | `bench_table.py` | result tables |
 | `attn_where.py`, `attn_table.py` | where the answering position of the language model looks: black, drawn, adapter |
+| `deep_test.py`, `deep_table.py` | the test items of `data/`: unchanged model, drawn states swapped in per layer, adapters |
 | `role_mapping.py` | the mapping read off the roles of the digits in the item files |
 | `vlm.py`, `scene_lib.py`, `common.py` | model families, drawing, shared helpers |
 | `jobs/` | Slurm job scripts |
