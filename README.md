@@ -145,3 +145,4 @@ Dev items are for choosing settings (`T_SPLIT=dev`); test items are for reportin
 | `vlm.py`, `scene_lib.py`, `common.py` | model families, drawing, shared helpers |
 | `jobs/` | Slurm job scripts |
 | `benchmark/` | item files and format |
+| `data/` | the current format with its pictures: test items of five tasks, and every picture of a training run (`data/README.md`) |

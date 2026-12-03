@@ -25,8 +25,11 @@ class Scenes:
         self.images = None          # the generator's shape images, loaded when a shape is first drawn
 
     def digit(self, which, name):
-        """A block digit in colour `name`, on a white tile of size x size pixels."""
-        n = self.size
+        """A block digit in colour `name`, on a white tile of size x size pixels. SYN_SMOOTH > 1 (the format of data/: 4)
+        gives soft, anti-aliased stroke edges: the tile is drawn that many times larger and brought down by resampling;
+        1 (the default) gives hard pixel edges, the format of benchmark/."""
+        up = int(os.environ.get("SYN_SMOOTH", 1))
+        n = self.size * up
         img = Image.new("RGB", (n, n), "white")
         draw = ImageDraw.Draw(img)
         L, R, T, M, B, w = round(0.26 * n), round(0.74 * n), round(0.12 * n), round(0.5 * n), round(0.88 * n), max(2, round(n / 9))
@@ -34,7 +37,7 @@ class Scenes:
                   "e": ((L, M), (L, B)), "f": ((L, T), (L, M)), "g": ((L, M), (R, M))}
         for k in STROKES[which]:
             draw.line(stroke[k], fill=name, width=w)
-        return img
+        return img if up == 1 else img.resize((self.size, self.size), Image.LANCZOS)
 
     def make(self, n, i):
         """A scene of n coloured shapes at random places of a 256 x 256 canvas: [{shape, color, x, y}]."""

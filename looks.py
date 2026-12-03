@@ -17,6 +17,10 @@ LOOKS = {
     # id9_role with the background class as DARK as the pattern class (lightness 42-45 of 255; pattern class 15-45), the same
     # kind of hue per digit: brown, dark grey, teal, magenta, olive. A reference: how much of the gain needs a pale background
     "id9_role_deep": dict(zip(GREY_ORDER, [NAVY, DARK_RED, DARK_GREEN, PURPLE, "#4d2600", "#2a2a2a", "#004040", "#660066", "#333300"])),
+    # nine clearly visible colours with nine different basic colour names (the mapping of data/): pattern class blue, green,
+    # purple, pink; background class red, brown, orange, yellow, grey. Each has a contrast of at least 3.8 : 1 against white
+    # (yellow 2.7); the split into classes is the one with the largest smallest CIELAB distance between the classes
+    "id9_basic": dict(zip(GREY_ORDER, ["#0050e0", "#008a00", "#8000a0", "#e6007e", "#d60000", "#8b4513", "#d95f02", "#b89b00", "#767676"])),
 }
 
 

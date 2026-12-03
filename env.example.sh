@@ -6,3 +6,4 @@ export SBATCH_ACCOUNT=your_account                 # Slurm: account and default 
 export SBATCH_PARTITION=your_gpu_partition
 export SYN_PHOTOS=/path/to/mmbench_dev.parquet     # photographs for the keep term of align_train.py (a parquet file with an "image" column)
 export BINDING_REPO=/path/to/binding               # a clone of https://github.com/thisisadax/binding (coloured shapes for the keep term)
+export SYN_SMOOTH=4                                # soft-edged digit strokes, the format of data/ (leave unset for the hard-edged format of benchmark/)
