@@ -3,6 +3,7 @@
 #   MODEL (default Gemma 3 12B)   M_DONE a file written at the end
 #   e.g. M_ARGS="--tags _roleT1 _roleT1full" sbatch jobs/measure.sbatch ; then: python attn_table.py gemma-3-12b-it
 #        M_SCRIPT=deep_test.py M_ARGS="--tags _basicL _basicT1deep" sbatch jobs/measure.sbatch ; then: python deep_table.py <model folder>
+#        (add --direct for a model whose reply does not start with the answer, e.g. Gemma 3 4B: deep_test.py)
 #        (deep_test.py without --tags: the unchanged model only; finished rows are skipped, so the job can be submitted again)
 #SBATCH --nodes=1
 #SBATCH --gpus=1

@@ -135,7 +135,10 @@ tested with 27B as it is (`A_FROM`, `T_FROM`).
   with the drawn picture's states swapped in at the image positions after one layer of the language model (what an
   adapter that reaches the deep target at that layer could give, and from which layer on the ink is read as coloured);
   and on trained adapters, with what is left, per layer, of the distance between the black and the drawn picture.
-  `deep_table.py` prints one row per condition, with the change against black and its paired 95% interval.
+  `deep_table.py` prints one row per condition, with the change against black and its paired 95% interval. The forced
+  choice reads the first token of the reply, which is the answer only if the model starts its reply with it: every row
+  keeps the share of that token's probability that lies on the options, and the table prints it per task. `--direct` adds
+  "Reply with the answer only, without any explanation." to every question, for a model that starts with a sentence.
 
 ## Running
 
@@ -166,12 +169,14 @@ Other models: `MODEL=Qwen/Qwen3.8-27B` (add `A_EXTRA=--direct` / `T_EXTRA=--dire
 Dev items are for choosing settings (`T_SPLIT=dev`); test items are for reporting.
 
 A smaller model with the data of `data/` (mapping `id9_basic`, dev items), from the unchanged model to the trained ones.
-The three second phases start from the same first phase, so they differ only in what the second phase aims at:
+The three second phases start from the same first phase, so they differ only in what the second phase aims at. Step 1
+decides whether the rest is worth running: `drawn` is what an adapter can reach at best, so go on only if it is clearly
+above `black` (for Gemma 3 4B it is not: below).
 
 ```bash
 export MODEL=unsloth/gemma-3-4b-it
-# 1. the unchanged model: the baseline
-M_SCRIPT=deep_test.py sbatch --export=ALL jobs/measure.sbatch                 # tasks on black / drawn / alone pictures, the swap per layer
+# 1. the unchanged model: the baseline (--direct: Gemma 3 4B does not start its reply with the answer)
+M_SCRIPT=deep_test.py M_ARGS="--direct" sbatch --export=ALL jobs/measure.sbatch   # tasks on black / drawn / alone pictures, the swap per layer
 A_SCHEME=id9_basic A_NO_STROOP=1 sbatch --export=ALL jobs/testall.sbatch     # ink questions
 python deep_table.py gemma-3-4b-it; python truth_table.py
 # 2. training
@@ -180,7 +185,7 @@ sbatch --export=ALL jobs/train.sbatch                                        # i
 S_FULL=1 sbatch --export=ALL jobs/train.sbatch                               # the whole look in the image tokens -> adapter_basicT1full
 S_DEEP="11 17" sbatch --export=ALL jobs/train.sbatch                         # the whole look in the states after these layers -> adapter_basicT1deep
 # 3. the trained models on the same items
-M_SCRIPT=deep_test.py M_ARGS="--tags _basicL _basicT1 _basicT1full _basicT1deep" sbatch --export=ALL jobs/measure.sbatch
+M_SCRIPT=deep_test.py M_ARGS="--direct --tags _basicL _basicT1 _basicT1full _basicT1deep" sbatch --export=ALL jobs/measure.sbatch
 for t in _basicT1 _basicT1full _basicT1deep; do A_TAG=$t A_SCHEME=id9_basic A_NO_STROOP=1 A_NO_TASKS=1 sbatch --export=ALL jobs/testall.sbatch; done
 python deep_table.py gemma-3-4b-it; VS=_basicT1full python deep_table.py gemma-3-4b-it; python truth_table.py
 ```
@@ -190,6 +195,24 @@ the first phase itself, into the same folder. The layers of `S_DEEP` are read of
 layer at which the swap still gives most of the gain of `drawn`, and one before it (11 and 17 above only stand for them).
 `A_NO_STROOP`: `stroop_test.py` has no colour names for `id9_basic` yet. `S_K=256` is the value used for the other
 colour mapping.
+
+Step 1 with Gemma 3 4B (the unchanged model, all 2000 dev rows, `--direct`, black / drawn / alone only; accuracy %):
+
+| | figure | count | gap | path | inout | mean | change against black [95%] |
+|---|---|---|---|---|---|---|---|
+| chance | 25.0 | 16.7 | 25.0 | 33.3 | 50.0 | 30.0 | |
+| black | 24.5 | 27.0 | 26.2 | 37.8 | 50.0 | 33.1 | |
+| drawn | 26.0 | 25.0 | 27.0 | 36.0 | 46.0 | 32.0 | -1.1 [-3.0, +0.8] |
+| alone | 56.5 | 27.3 | 32.0 | 49.5 | 60.8 | 45.2 | +12.1 [+9.3, +14.8] |
+
+The colours drawn into the picture do not help this model in any task (per task the change lies between -4.0 and +1.5,
+and every interval includes 0); the targets alone do (figure +32.0, path +11.8, inout +10.8). It sees the colours (asked
+for the ink of a digit in the drawn picture, it names that digit's colour in 68.8% of the pictures) but does not tie them
+to the digits: in `truth_test.py` its answer is truthful in 56.2% of the pictures, and when every digit has the colour of
+another digit, in 10.0% for the pattern digits against 82.5% for the background digits (it mostly names the same one of
+the two colours, whichever digit is asked about). Steps 2 and 3 were therefore not run with Gemma 3 4B. Without `--direct`
+its reply mostly starts with a sentence ("Based on the image, ..."): the share of the first token's probability on the
+options was about 0 in figure, gap and path, 0.1 to 0.3 in count and 0.99 in inout (40 rows per task).
 
 ## Files
 

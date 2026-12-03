@@ -3,6 +3,8 @@
 Tasks: accuracy % per task (both symbol sizes together) and its mean, and the change against black over all rows of all tasks,
 paired by row, with its 95% interval (rows resampled). Forced choice: from every option's score its mean over the rows of
 the same task, condition and symbol size is subtracted first (the answers come in equal shares, so no labels are used).
+Below the table, per task: the share of the first reply token's probability that lies on the options. Near 0 the model
+does not start its reply with the answer and the forced choice does not read it (deep_test.py --direct).
 Ink: how often the colour question is answered with black, and how often with the digit's own colour.
 Distances (drawn and adapters, when measured): per layer, what is left of the distance between the black and the drawn
 picture in the language model's states at the image positions: 1 = nothing closed, 0 = read exactly as the drawn picture.
@@ -69,6 +71,12 @@ for c in conditions:
         change = f"{x.mean():+.1f} [{np.percentile(boot, 2.5):+.1f}, {np.percentile(boot, 97.5):+.1f}]" + ("" if len(pairs) == len(rows) else f" (n={len(pairs)})")
     named = [(INKS[int(np.argmax(r["ink"]))], OWN[r["ink_digit"]]) for r in rows if "ink" in r]
     print(f"| {c} | " + " | ".join(cells) + f" | {pct([r['right'] for r in rows])} | {len(rows)} | {change} | {pct([n == 'black' for n, _ in named])} | {pct([n == own for n, own in named])} |")
+
+share = {t: [r["on_options"] for c in conditions for r in data[t, c].values() if "on_options" in r] for t in tasks}
+if any(share.values()):
+    asked = {r.get("direct", False) for t in tasks for c in conditions for r in data[t, c].values()}
+    print(f"\nfirst reply token on the options ({'with' if asked == {True} else 'without' if asked == {False} else 'with and without'} --direct), share of its probability: "
+          + ", ".join(f"{t} {np.mean(v):.2f}" for t, v in share.items() if v))
 
 info = os.path.join(root, f"deep_{split}.json")
 last = json.load(open(info))["n_layers"] if os.path.exists(info) else None

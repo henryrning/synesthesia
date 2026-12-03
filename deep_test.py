@@ -3,9 +3,17 @@ A measurement on the test items of data/ (data/README.md, mapping id9_basic); no
 
 Every item is a picture with its own question. The answer is read off the first token of the reply: forced choice among
 the item's options, for every task (deep_table.py removes each option's mean score over the file, as bench_table.py does).
+An option's score is the higher of its two spellings, with a small and with a capital first letter ("triangle", "Triangle").
 One more question is asked about every picture, "What colour are the {d}s in the image?" (d: the target digit in even
 items, the background digit in odd ones), read the same way among black and the nine colour names of the mapping: does the
 model name the real ink, black, or the digit's colour?
+
+The first token is the answer only for a model that starts its reply with the answer. Every row therefore keeps the share of
+the first token's probability that lies on the item's options (on_options; deep_table.py prints its mean per task). Gemma 3
+4B mostly starts with a sentence ("Based on the image, ..."): the share is about 0 in figure, gap and path, 0.1 to 0.3 in
+count and 0.99 in inout, and where it is low the options' scores say little about the answer the model goes on to give.
+--direct adds the sentence of embedded.py --direct to the question (here to every task, path as well); the share is then
+0.8 in count and 1.0 in the other tasks.
 
 Conditions, one result file each:
   black      the unchanged model, the black picture: the test picture, the baseline
@@ -64,7 +72,9 @@ p.add_argument("--layers", type=int, nargs="*", default=None,
 p.add_argument("--only", nargs="+", default=None, help="run only these conditions (black drawn alone swap<L> <tag>)")
 p.add_argument("--n_test", type=int, default=None, help="rows per task: the first ones of a fixed shuffle (default: all 400)")
 p.add_argument("--batch_size", type=int, default=8)
-p.add_argument("--direct", action="store_true", help="the suffix of embedded.py --direct (the Qwen models)")
+p.add_argument("--direct", action="store_true",
+               help="add 'Reply with the answer only, without any explanation.' to the question of every task (embedded.py --direct; "
+                    "here path as well). For models whose reply does not start with the answer: see on_options at the top")
 a = p.parse_args()
 HERE = os.path.dirname(os.path.abspath(__file__))
 
@@ -135,7 +145,7 @@ def run(cond, part):
     black, drawn = [pic(r, "plain") for r in part], [pic(r, f"cue_{SCHEME}") for r in part]
     digit = [r["target"] if int(r["item"][-4:]) % 2 == 0 else r["distractor"] for r in part]
     suffix = " Reply with the answer only, without any explanation." if a.direct else ""
-    out = [{k: r[k] for k in ("id", "task", "symbol_size", "target", "distractor", "pair_kind", "options", "answer")} for r in part]
+    out = [dict({k: r[k] for k in ("id", "task", "symbol_size", "target", "distractor", "pair_kind", "options", "answer")}, direct=a.direct) for r in part]
     adapted, put, wanted = cond in a.tags, None, None
     if adapted:
         model.set_adapter(cond)
@@ -152,9 +162,11 @@ def run(cond, part):
                     for o, v in zip(out, ((mine[k] - wanted[k]) ** 2).sum(-1).mean(-1).tolist()):
                         o.setdefault("to_drawn", {})[str(k)] = v
             shown = drawn if cond == "drawn" else [pic(r, "alone") for r in part] if cond == "alone" else black
-            scores = reply(shown, [r["question"] + ("" if r["task"] == "path" else suffix) for r in part], put)
+            scores = reply(shown, [r["question"] + suffix for r in part], put)
             for o, r, row in zip(out, part, scores):
-                o["scores"] = [round(float(row[first(option)]), 3) for option in r["options"]]
+                ids = [sorted({first(option), first(option.capitalize())}) for option in r["options"]]      # "triangle" or "Triangle"
+                o["scores"] = [round(float(row[i].max()), 3) for i in ids]
+                o["on_options"] = round(float(row.softmax(-1)[sorted({j for i in ids for j in i})].sum()), 4)
             if cond != "alone":      # the ink question (with the targets alone there is nothing to tell apart)
                 scores = reply(shown, [COLOUR.format(d=d) for d in digit], put)
                 for o, d, row in zip(out, digit, scores):
@@ -178,7 +190,9 @@ summary = {}
 for task in a.tasks:
     for cond in conditions:
         path = os.path.join(root, f"{task}_{a.split}_{cond}.jsonl")
-        finished = {json.loads(line)["id"] for line in open(path)} if os.path.exists(path) else set()
+        finished = [json.loads(line) for line in open(path)] if os.path.exists(path) else []
+        assert all(r.get("direct", False) == a.direct for r in finished), f"{path} was written with the other setting of --direct"
+        finished = {r["id"] for r in finished}
         todo = [r for r in ROWS[task] if r["id"] not in finished]
         for k in range(0, len(todo), a.batch_size):
             rows = run(cond, todo[k:k + a.batch_size])
@@ -188,6 +202,7 @@ for task in a.tasks:
         done = [json.loads(line) for line in open(path)] if os.path.exists(path) else []
         inks = [INKS[int(np.argmax(r["ink"]))] for r in done if "ink" in r]
         summary[f"{task} {cond}"] = {"n": len(done), "accuracy_uncorrected": float(np.mean([r["options"][int(np.argmax(r["scores"]))] == r["answer"] for r in done]) * 100) if done else None,
+                                     "on_options": float(np.mean([r["on_options"] for r in done if "on_options" in r] or [np.nan])),
                                      "ink_named_black": float(np.mean([i == "black" for i in inks]) * 100) if inks else None,
                                      "ink_named_own_colour": float(np.mean([i == OWN[r["ink_digit"]] for i, r in zip(inks, [r for r in done if "ink" in r])]) * 100) if inks else None}
         print(task, cond, summary[f"{task} {cond}"], flush=True)
