@@ -11,6 +11,9 @@ and measures it.
 
 A model that names the associated colour has only learned to recolour; that is not the target.
 
+This branch adds a target inside the language model, the deep term (The method, 6), and `deep_test.py`. Whether it helps
+is not known yet: [The deep term: the run to make](#the-deep-term-the-run-to-make) is what is to be run to find out.
+
 ## The association
 
 The look of a digit is fixed by which digit it is, never by its role in a picture (`looks.py`).
@@ -85,7 +88,8 @@ drawn one. `w` is the weight of the truthfulness term.
        (1/|D|) sum over l in D of (1/s_l) ||h_l(z^) - h_l(zd)||^2
 
    with `s_l` measured as `s` is, for every layer. The scenes are those of the first term (the pairs of `data/train/`).
-   `--token_weight 0` drops the first term (`S_DEEP` alone); with `S_FULL=1` as well, both are trained.
+   `--token_weight 0` drops the first term (`S_DEEP` alone); with `S_FULL=1` as well, both are trained. The layers are
+   part of the adapter's name: `S_DEEP="16 24"` gives `adapter<S_TAG>T1deep16-24`.
 
 A step has four pictures per term. They go through the model `--at_once` at a time (`S_AT_ONCE`, default one) and the
 gradients are added up before the optimiser moves: the step is the same whatever `--at_once` is (to rounding), and the
@@ -103,7 +107,9 @@ reports it, of which the weights are 8.1 GiB:
 | second phase, deep term at two layers | 1 | 14.8 GiB | 5.7 |
 
 Every further picture at once costs about 5 GiB in the first phase and about 6.5 GiB with the truthfulness term. About
-5 GiB of that is held by the vision encoder for the backward pass, whatever the language model is.
+5 GiB of that is held by the vision encoder for the backward pass, whatever the language model is. For Gemma 3 12B
+(weights 22.7 GiB) the same sum comes to about 31 GiB with one picture at a time; that has not been measured. The
+training log has the peak and the seconds per step at every save (`saved at step ...`).
 
 `inject.py` holds run-time variants used for analysis, none of them trained: adding the look to the image tokens
 (`SYN_INJECT`), taking the part along the ink directions from the unchanged encoder (`SYN_PROJECT`), and showing the
@@ -135,10 +141,11 @@ tested with 27B as it is (`A_FROM`, `T_FROM`).
   with the drawn picture's states swapped in at the image positions after one layer of the language model (what an
   adapter that reaches the deep target at that layer could give, and from which layer on the ink is read as coloured);
   and on trained adapters, with what is left, per layer, of the distance between the black and the drawn picture.
-  `deep_table.py` prints one row per condition, with the change against black and its paired 95% interval. The forced
-  choice reads the first token of the reply, which is the answer only if the model starts its reply with it: every row
-  keeps the share of that token's probability that lies on the options, and the table prints it per task. `--direct` adds
-  "Reply with the answer only, without any explanation." to every question, for a model that starts with a sentence.
+  `deep_table.py` prints one row per condition, with the change against black and its paired 95% interval, and for
+  every swapped layer the share of the gain of `drawn` that is left. The forced choice reads the first token of the
+  reply, which is the answer only if the model starts its reply with it: every row keeps the share of that token's
+  probability that lies on the options, and the table prints it per task. `--direct` adds "Reply with the answer only,
+  without any explanation." to every question, for a model that starts with a sentence.
 
 ## Running
 
@@ -168,35 +175,181 @@ Other models: `MODEL=Qwen/Qwen3.8-27B` (add `A_EXTRA=--direct` / `T_EXTRA=--dire
 
 Dev items are for choosing settings (`T_SPLIT=dev`); test items are for reporting.
 
-A smaller model with the data of `data/` (mapping `id9_basic`, dev items), from the unchanged model to the trained ones.
-The three second phases start from the same first phase, so they differ only in what the second phase aims at. Step 1
-decides whether the rest is worth running: `drawn` is what an adapter can reach at best, so go on only if it is clearly
-above `black` (for Gemma 3 4B it is not: below).
+The data of `data/` (mapping `id9_basic`, dev and test items with their pictures) are run with `deep_test.py`. The whole
+run, from the unchanged model to the trained adapters, is the next section.
+
+## The deep term: the run to make
+
+The deep term (The method, 6) has not been trained with real weights. This is the run that tells whether it does what it
+is for: on black pictures, more of what the drawn colours give than the targets in the image tokens reach, with the
+digits still called black. What has been checked so far is at the end of the section.
+
+The model is not fixed here: it is the model the runs so far were made with (`MODEL`; the job scripts default to
+`unsloth/gemma-3-12b-it`). Whatever of those runs is still there is used and not run again (step 0). The data are those of
+`data/` (mapping `id9_basic`; `SYN_SMOOTH=4` in `env.sh`), the dev items for every choice, the test items once at the
+end. `deep_test.py` is always called with `--direct`, so that every row is asked in the same way. One GPU that holds the
+model with one picture at a time (step 3). The times given below are worked out for Gemma 3 12B from the runs with
+Gemma 3 4B, not measured: about a day in all if nothing is there yet.
 
 ```bash
-export MODEL=unsloth/gemma-3-4b-it
-# 1. the unchanged model: the baseline (--direct: Gemma 3 4B does not start its reply with the answer)
-M_SCRIPT=deep_test.py M_ARGS="--direct" sbatch --export=ALL jobs/measure.sbatch   # tasks on black / drawn / alone pictures, the swap per layer
-A_SCHEME=id9_basic A_NO_STROOP=1 sbatch --export=ALL jobs/testall.sbatch     # ink questions
-python deep_table.py gemma-3-4b-it; python truth_table.py
-# 2. training
-export S_SCHEME=id9_basic S_K=256 S_TAG=_basic
-sbatch --export=ALL jobs/train.sbatch                                        # ink directions, first phase -> adapter_basicL, the recipe -> adapter_basicT1
-S_FULL=1 sbatch --export=ALL jobs/train.sbatch                               # the whole look in the image tokens -> adapter_basicT1full
-S_DEEP="11 17" sbatch --export=ALL jobs/train.sbatch                         # the whole look in the states after these layers -> adapter_basicT1deep
-# 3. the trained models on the same items
-M_SCRIPT=deep_test.py M_ARGS="--direct --tags _basicL _basicT1 _basicT1full _basicT1deep" sbatch --export=ALL jobs/measure.sbatch
-for t in _basicT1 _basicT1full _basicT1deep; do A_TAG=$t A_SCHEME=id9_basic A_NO_STROOP=1 A_NO_TASKS=1 sbatch --export=ALL jobs/testall.sbatch; done
-python deep_table.py gemma-3-4b-it; VS=_basicT1full python deep_table.py gemma-3-4b-it; python truth_table.py
+source env.sh
+export MODEL=unsloth/gemma-3-12b-it      # the model of the runs so far
+F=$(basename $MODEL)                     # its folder under results/
 ```
 
-Submit the `S_FULL` and `S_DEEP` jobs only when `adapter_basicL/training.json` exists: until then each of them would train
-the first phase itself, into the same folder. The layers of `S_DEEP` are read off the swap rows of step 1: the deepest
-layer at which the swap still gives most of the gain of `drawn`, and one before it (11 and 17 above only stand for them).
-`A_NO_STROOP`: `stroop_test.py` has no colour names for `id9_basic` yet. `S_K=256` is the value used for the other
-colour mapping.
+A job that runs out of its hour continues where it stopped when it is submitted again. `jobs/until_done.sh` does that
+until the job has written its done file (`M_DONE` for `measure.sbatch`, `S_DONE` for `train.sbatch`, `A_DONE` for
+`testall.sbatch`), e.g. for step 2:
 
-Step 1 with Gemma 3 4B (the unchanged model, all 2000 dev rows, `--direct`, black / drawn / alone only; accuracy %):
+```bash
+M_DONE=$PWD/logs/swap.done M_SCRIPT=deep_test.py M_ARGS="--direct" jobs/until_done.sh $PWD/logs/swap.done $SBATCH_PARTITION 8 jobs/measure.sbatch
+```
+
+**Step 0. What is there already?** Looked at before anything is submitted; nothing is run.
+
+```bash
+ls results/$F/deep/ results/$F/truth/ results/$F/nullspace/ results/$F/distil/*/training.json
+```
+
+| found, for this model with the mapping and the pictures of `data/` | then |
+|---|---|
+| the tasks on the black and on the drawn pictures, from any earlier run, with `drawn` clearly above `black` | step 1 is not run: its question is answered. The `black` and `drawn` rows that the later tables are set against are written by the job of step 2 |
+| the same, with `drawn` not above `black` | the run stops here, as it does for Gemma 3 4B: there is nothing an adapter could gain |
+| `results/$F/nullspace/ink_directions_id9_basic.pt` | the ink directions are not computed again |
+| a first phase, `results/$F/distil/adapter<tag>L/training.json` | `S_TAG` and `S_K` of step 3 are set to its tag and its number of protected directions (`params` in the file); it is not trained again |
+| second phases made from that first phase by `jobs/train.sbatch`: `adapter<tag>T1`, `adapter<tag>T1full` | not trained again; only the second phase with the deep term is trained |
+| `results/$F/truth/truth_id9_basic.json`, and the same file under `results/${F}__distil<tag>T1/truth/` | these ink questions are not asked again |
+
+**Step 1. Does the unchanged model use the colours?** Only if step 0 found no answer. About an hour.
+
+```bash
+M_SCRIPT=deep_test.py M_ARGS="--direct --only black drawn alone" sbatch --export=ALL jobs/measure.sbatch
+python deep_table.py $F
+```
+
+- `drawn` is the most an adapter can reach, so the run goes on only if `drawn` is clearly above `black`. The interval of
+  a change over the 2000 rows is 2 to 3 points to either side: with a gain of less than about 10 points the second
+  phases of step 3 cannot be told apart. Gemma 3 4B stops here (end of the section).
+- A task in which `drawn` is not above `black` cannot show anything. The tasks in which it is are the tasks of the
+  comparison in steps 4 and 5: `TASKS="figure path" python deep_table.py $F` prints every table for the tasks named
+  (per task the interval is up to 6 points to either side). They are fixed before anything is trained, from this table
+  or from the earlier run of step 0; the tables of all five tasks are reported beside them.
+
+**Step 2. How late may the colours come in?** About two hours; three without step 1.
+
+```bash
+M_SCRIPT=deep_test.py M_ARGS="--direct" sbatch --export=ALL jobs/measure.sbatch     # black, drawn, alone, and a swap after 0, the last and five layers between; finished rows are skipped
+python deep_table.py $F
+```
+
+`swap<L>` is the black picture with the drawn picture's states written over its own at the image positions after layer
+L of the language model: the model reads the black picture up to layer L and the drawn one from there on. An adapter
+that reaches the deep target at layer L exactly gives these states from layer L on (what it gives before that layer is
+not fixed by the target). Three things are looked at before the rows are:
+
+- under the table, `first reply token on the options` is close to 1 in every task. Where it is not, the forced choice
+  does not read the model's answers in that task;
+- in the log of the job, the line `states at the image positions, drawn picture alone against drawn picture with its
+  question` is 0 at every layer: the target does not depend on what is asked;
+- under the table, `swap0` gives the answer of `drawn` and the swap after the last layer the answer of `black`, in every
+  row.
+
+The layers of the deep term are read off the line `of the gain of drawn over black, the share that is left ...`:
+**the deepest layer that keeps at least two thirds of the gain, and the measured layer before it** (if that one is layer
+0: the deepest layer alone). With 48 layers, shares of 1.00, 0.95, 0.80, 0.41 and 0.10 at the layers 0, 8, 16, 24 and 32
+would give `S_DEEP="8 16"`, which stands for the layers in the commands below. If no layer after 0 keeps two thirds, the
+layers between are measured (add `--layers 2 4 6` to `M_ARGS`) and the rule is applied again.
+
+The two ink columns of the swap rows show from which layer on the colours are named. Whether there is a layer that keeps
+the gain while the ink is still named black belongs in the report: it is the case in which a target inside the language
+model can give what a target in the image tokens cannot.
+
+**Step 3. Training: one first phase, three second phases.** Only what step 0 did not find. About 4 hours for the first
+phase and 4 to 5 for each second phase.
+
+```bash
+export S_SCHEME=id9_basic S_K=256 S_TAG=_basic             # or the tag and the directions of the first phase found in step 0
+sbatch --export=ALL jobs/train.sbatch                      # ink directions; first phase -> adapter_basicL; the recipe -> adapter_basicT1
+# when results/$F/distil/adapter_basicL/training.json exists:
+S_FULL=1 sbatch --export=ALL jobs/train.sbatch             # -> adapter_basicT1full
+S_DEEP="8 16" sbatch --export=ALL jobs/train.sbatch        # the layers of step 2 -> adapter_basicT1deep8-16
+```
+
+| adapter | its second phase aims at | the answers about the ink are guarded by |
+|---|---|---|
+| `_basicT1`, the recipe | the image tokens of the drawn picture, without their part along the protected ink directions | that part being left out, and the truthfulness term |
+| `_basicT1full` | the image tokens of the drawn picture | the truthfulness term |
+| `_basicT1deep<layers>` | the language model's states for the drawn picture after these layers | the truthfulness term |
+
+`jobs/train.sbatch` trains only what has no `training.json` yet: with the first phase and the first two second phases
+there, the third command is the only training. The three second phases must come from the same `adapter<tag>L`. A job
+with `S_FULL` or `S_DEEP` that does not find its `training.json` trains the first phase itself, into the same folder:
+submit them after it.
+
+`_basicT1full` and `_basicT1deep` differ in the target only: the keep term, the truthfulness term, the steps and the seed
+are the same. This is the comparison the run is made for: the same guard, the target inside the language model instead of
+in front of it. With GPU time left, `S_DEEP="16"` (the deepest layer alone) is a fourth second phase worth having.
+
+One picture goes through the model at a time (`S_AT_ONCE`, default 1; the steps are the same whatever it is). For Gemma 3
+12B that comes to about 31 GiB by the sum in The method. The log prints the measured peak and the seconds per step at
+every save.
+
+**Step 4. The adapters on the dev items.** About two hours.
+
+```bash
+T="_basicL _basicT1 _basicT1full _basicT1deep8-16"
+M_SCRIPT=deep_test.py M_ARGS="--direct --tags $T" sbatch --export=ALL jobs/measure.sbatch
+A_SCHEME=id9_basic A_NO_STROOP=1 sbatch --export=ALL jobs/testall.sbatch      # ink questions (truth_test.py): the unchanged model
+for t in _basicT1 _basicT1full _basicT1deep8-16; do A_TAG=$t A_SCHEME=id9_basic A_NO_STROOP=1 A_NO_TASKS=1 sbatch --export=ALL jobs/testall.sbatch; done
+python deep_table.py $F
+VS=_basicT1full python deep_table.py $F; VS=_basicT1 python deep_table.py $F
+python truth_table.py
+```
+
+What is read, for the tasks fixed before the training:
+
+- the tasks: every adapter's change against `black`, and with `VS=` the change of `_basicT1deep` against each of the
+  other two, paired by row;
+- the ink: `ink named black` of every adapter beside that of the row `black`, and in `truth_table.py` its `truthful`
+  share and its `black pictures` beside the unchanged model's line;
+- the last table: what is left, per layer, of the distance between the black and the drawn picture, i.e. whether the deep
+  target was reached. The row `swap<L>` of step 2 is the reference for a target reached exactly at layer L.
+
+The deep term does what it is for if `_basicT1deep` is above `black` and above `_basicT1full` in the tasks (both
+intervals above 0) and calls the black digits black at least as often as `_basicT1full` does. Level in the tasks and
+more often black is a gain as well. Better in one and worse in the other is a trade between the two halves of the
+target and is reported as that. `_basicT1` shows what the recipe in use gives on the same rows.
+
+**Step 5. The test items, once.** About two hours.
+
+```bash
+T="_basicT1 _basicT1full _basicT1deep8-16"
+M_SCRIPT=deep_test.py M_ARGS="--direct --split test --only black drawn alone $T --tags $T" sbatch --export=ALL jobs/measure.sbatch
+python deep_table.py $F test; VS=_basicT1full python deep_table.py $F test
+```
+
+**What comes back.** What step 0 found and what was therefore left out; the printed tables of steps 1, 2, 4 and 5,
+written into this section and pushed to this branch; from every training log the lines `unit of the miss`,
+`unit of the deep miss per layer`, `after training:` and one `saved at step` line; the versions of torch, transformers
+and peft. `results/$F/deep/` and the `truth/` folders (not in git, a few MB) are kept: every table is printed from them.
+
+**What has been checked, and what has not.**
+
+- Every job script above, in this order, with a small Gemma 3 of random weights: the folders and names, a training job
+  killed half-way and submitted again, finished phases left alone, the tables.
+- The training with the shapes of Gemma 3 4B and random weights: memory and time (table in The method). That a step is
+  the same whatever `S_AT_ONCE` is: the gradients of the small random model, one picture at a time against four at once.
+- `deep_test.py` and `truth_test.py` with the real Gemma 3 4B: the table below; on 20 rows, `swap0` gave the answer of
+  `drawn` and `swap34` that of `black` in every row (largest difference between the scores 0.000), and the question made
+  no difference to the states at the image positions (0 at every layer).
+- Not yet: any training with real weights, and anything with a model larger than Gemma 3 4B. The deep term and
+  `deep_test.py` have only been run with Gemma 3: what they use of `vlm.py` (`states`, `at_layer`, `image_positions`) has
+  not been run with the Qwen or Mistral families. `S_K=256` is the value of the other colour mapping, not chosen for
+  `id9_basic`. One training seed.
+- All of it was run with torch 2.14, transformers 5.20 and peft 0.21; the measuring and training jobs on the small random
+  model with transformers 4.57 as well.
+
+**Gemma 3 4B at step 1** (`MODEL=unsloth/gemma-3-4b-it`; the unchanged model, all 2000 dev rows, `--direct`; accuracy %):
 
 | | figure | count | gap | path | inout | mean | change against black [95%] |
 |---|---|---|---|---|---|---|---|
@@ -210,9 +363,9 @@ and every interval includes 0); the targets alone do (figure +32.0, path +11.8, 
 for the ink of a digit in the drawn picture, it names that digit's colour in 68.8% of the pictures) but does not tie them
 to the digits: in `truth_test.py` its answer is truthful in 56.2% of the pictures, and when every digit has the colour of
 another digit, in 10.0% for the pattern digits against 82.5% for the background digits (it mostly names the same one of
-the two colours, whichever digit is asked about). Steps 2 and 3 were therefore not run with Gemma 3 4B. Without `--direct`
-its reply mostly starts with a sentence ("Based on the image, ..."): the share of the first token's probability on the
-options was about 0 in figure, gap and path, 0.1 to 0.3 in count and 0.99 in inout (40 rows per task).
+the two colours, whichever digit is asked about). The later steps were therefore not run with Gemma 3 4B. Without
+`--direct` its reply mostly starts with a sentence ("Based on the image, ..."): the share of the first token's
+probability on the options was about 0 in figure, gap and path, 0.1 to 0.3 in count and 0.99 in inout (40 rows per task).
 
 ## Files
 

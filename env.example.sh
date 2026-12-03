@@ -4,6 +4,8 @@ export HF_HOME=$HOME/.cache/huggingface            # where the models are downlo
 export TOKENIZERS_PARALLELISM=false
 export SBATCH_ACCOUNT=your_account                 # Slurm: account and default partition of the job scripts
 export SBATCH_PARTITION=your_gpu_partition
-export SYN_PHOTOS=/path/to/mmbench_dev.parquet     # photographs for the keep term of align_train.py (a parquet file with an "image" column)
+export SYN_PHOTOS=/path/to/mmbench_dev.parquet     # photographs for the keep term of align_train.py (a parquet file with an "image" column):
+                                                   # en/dev-00000-of-00001.parquet of the dataset lmms-lab/MMBench on the Hugging Face hub
+                                                   # gives the photographs recorded in data/train/keep.jsonl
 export BINDING_REPO=/path/to/binding               # a clone of https://github.com/thisisadax/binding (coloured shapes for the keep term)
 export SYN_SMOOTH=4                                # soft-edged digit strokes, the format of data/ (leave unset for the hard-edged format of benchmark/)

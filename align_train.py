@@ -33,7 +33,7 @@ the first layers of the language model (up to the deepest of --deep) into the vi
 
 A step has --batch_size pictures per term (--truth_batch for the truthfulness term). They go through the model --at_once
 at a time (default: one) and the gradients are added up before the optimiser moves: the step is the same one whatever
---at_once is, and the memory needed is that of --at_once pictures.
+--at_once is, and the memory needed is that of --at_once pictures (the peak is printed at every save).
 
 The recipe in use (jobs/train.sbatch): --mlp --rank 32 --keep --keep_drawn, 4500 steps, then 2000 more steps
 (--resume --steps 6500) with --truth.
@@ -43,6 +43,7 @@ Output: results/<model>/distil/adapter<tag>/  (use with SYN_ADAPTER / SYN_TAG in
 import argparse
 import os
 import random
+import time
 
 import numpy as np
 import torch
@@ -321,6 +322,7 @@ if args.deep:      # the unit of the deep miss: the same distance between the la
     print("unit of the deep miss per layer (squared distance coded - plain per image position):", deep_scale, flush=True)
 before = check("before training:")
 model.train()
+started = time.time()
 running = {"miss": [], "deep miss": [], "change on other pictures": [], "of the miss, along the ink directions": [], "truth KL": []}
 for step in range(done + 1, args.steps + 1):
     for g in optimiser.param_groups:          # rises over 50 steps, then falls linearly to 5% (a function of the step, so a run can be continued)
@@ -368,6 +370,8 @@ for step in range(done + 1, args.steps + 1):
     if step % args.save_every == 0:
         model.save_pretrained(folder)
         json.dump({"steps": step}, open(state_file, "w"))
+        print(f"  saved at step {step} | {(time.time() - started) / (step - done):.1f} s per step (checks included) | peak GPU memory "
+              f"{sum(torch.cuda.max_memory_allocated(k) for k in range(torch.cuda.device_count())) / 2 ** 30:.1f} GiB", flush=True)
 after = check("after training:")
 model.save_pretrained(folder)
 json.dump({"steps": args.steps}, open(state_file, "w"))

@@ -37,7 +37,7 @@ align_train.py on the test pictures: 1 = nothing closed, 0 = read exactly as the
 
 Finished rows are skipped, so a run can be continued, and run again with --tags once adapters are trained.
 
-usage:  deep_test.py --model unsloth/gemma-3-4b-it [--tags _basicL _basicT1deep] [--layers 0 6 11 17 23 28 34]
+usage:  deep_test.py --model unsloth/gemma-3-12b-it [--direct] [--tags _basicL _basicT1deep16-24] [--layers 0 8 16 24 32 40 48]
 output: results/<model>/deep/<task>_<split>_<condition>.jsonl and deep_<split>.json ; then: python deep_table.py <model folder>
 """
 import argparse
