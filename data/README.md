@@ -19,8 +19,12 @@ data/tasks/<task>/<split>/items.jsonl                               the test ite
 data/tasks/<task>/<split>/images/<version>/s<size>/<item>.png       their pictures
 data/train/pairs.jsonl, keep.jsonl, ink_questions.jsonl             every picture of a training run, described
 data/train/images/                                                  the pictures of the first 100 steps
+data/tasks_free/                                                    the form in use since 2026-12-08: examples (tasks_free/README.md)
 data/make_train.py                                                  writes data/train/
 ```
+
+The four tasks in the form in use since 2026-12-08 (free response, five-answer inside / outside, path without dead ends), with
+digits and with letters, are shown by examples in `tasks_free/` (`tasks_free/README.md`).
 
 ## Test data: `tasks/`
 

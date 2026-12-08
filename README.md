@@ -42,6 +42,35 @@ Every item also exists with the association drawn into the picture (`cue_<mappin
 (`alone`). These are reference points: what the association could give at best, and what the model can do when nothing is
 in the way. A task belongs in the benchmark if drawing the association clearly helps the unchanged model.
 
+### The form in use since 2026-12-08
+
+Four tasks. Right or wrong is read from the reply the model writes (`free_read.py`), never from scores of candidate answers.
+`figure` and `count` are free response; `inout5` and `pathopen` list their answers in the question. Every question ends with
+"Reply with the answer only, without any explanation." and at most 24 new tokens are generated.
+Examples with pictures and the full wording: `data/tasks_free/README.md`.
+
+![examples](data/tasks_free/examples_digits.png)
+
+| task | `embedded.py` | question (2s among 5s) | answers |
+|---|---|---|---|
+| `figure` | `--open` | What shape do the 2s form? Answer with one word. | free response; shapes square, triangle, diamond, cross (more with `--figures`) |
+| `count` | `--task count` | How many 2s are there? Answer with a number. | free response; 3 to 8 targets |
+| `inout5` | `--task inout --grid 9 --inout_sides` | Where is this single 2: inside the square, above it, below it, to the left of it or to the right of it? | inside, above, below, left, right (chance 20%) |
+| `pathopen` | `--task path --grid 7 --no_dead_ends` | Start at S and step only along 2s ... Which exit do you reach? | A, B, C (chance 33.3%); only the path itself is made of targets |
+
+**More shapes for `figure`** (`--figures`). The four shapes stay; a further shape joins the set only if the models can name it.
+Rule: all four unchanged models (Qwen3.6-27B, Gemma 4 31B, Ministral-3-14B, Phi-4-reasoning-vision-15B) name the shape in at
+least 90% of its items when the targets stand alone. The candidates are closed outlines of the kind of square and triangle,
+defined in `embedded.py` (`POINTS`): `rectangle circle star heart pentagon hexagon`. Judging stays strict: only the shape's own
+word counts (circle for a diamond is wrong, rectangle for a square is wrong).
+
+**Letters as the symbols** (`--set letters`). The same four tasks with pairs of similar letters in place of digit pairs, drawn in
+DejaVu Sans Bold at the height of the block digits: the same strokes in another arrangement (`b/d p/q b/p d/q n/u M/W`) and one
+stroke more (`E/F O/Q P/R I/T D/O`); both orders of each pair, 12 items per ordered pair (264 items per task). In the question
+a letter stands in quotation marks: `Most of them are "d"s and some are "b"s. What shape do the "b"s form?`
+Letters have no mapping of their own yet; the drawn reference colours them by role (`--schemes pool0 pool1 pool2`,
+`colour_pool.py`: the targets one colour, the background another, the pair of colours set by the item's number).
+
 ## The method
 
 Only a LoRA adapter on the vision encoder is trained. The language model is frozen, nothing is added at inference, and no
@@ -85,6 +114,8 @@ tested with 27B as it is (`A_FROM`, `T_FROM`).
 
 - `embedded.py`: the tasks on a model, with or without a trained adapter. `bench_table.py` prints one row per task:
   plain, association drawn, target alone, and each trained adapter with its change against plain and a paired 95% interval.
+- `free_read.py`: the free-response form of the tasks, judged from the generated replies: accuracy on the black pictures, with
+  the colours drawn, with the targets alone, and of each adapted model, with the change against black and a paired 95% interval.
 - `truth_test.py`: does the model name the real ink of a digit, on black pictures and on pictures whose digits are drawn
   in their own looks, in other digits' looks and in an unrelated colour. Gives the share of truthful answers, the Stroop
   effect (own look minus other digit's look) and how often the associated colour is named. `truth_table.py` prints one
@@ -125,6 +156,16 @@ Other models: `MODEL=Qwen/Qwen3.8-27B` (add `A_EXTRA=--direct` / `T_EXTRA=--dire
 `MODEL=mistralai/Ministral-3-14B-Instruct-2512-BF16`. The 1 h jobs continue where they stopped when submitted again;
 `jobs/until_done.sh` does that until a done file exists.
 
+The tasks in the form in use since 2026-12-08 (digits, then letters; `jobs/tasks_free.sbatch` has the settings):
+
+```bash
+T_CONDS="black drawn alone" sbatch --export=ALL jobs/tasks_free.sbatch
+T_SET=letters T_CONDS="black drawn alone" sbatch --export=ALL jobs/tasks_free.sbatch
+LABEL=_fd python free_read.py Qwen3.6-27B
+SET=letters LABEL=_fd python free_read.py Qwen3.6-27B
+T_TASKS=figure T_FIGURES="rectangle circle star heart pentagon hexagon" T_N=300 T_CONDS="alone black drawn" sbatch --export=ALL jobs/tasks_free.sbatch
+```
+
 Dev items are for choosing settings (`T_SPLIT=dev`); test items are for reporting.
 
 ## Files
@@ -140,9 +181,11 @@ Dev items are for choosing settings (`T_SPLIT=dev`); test items are for reportin
 | `stroop_test.py`, `stroop_table.py` | direct, indirect, descriptive and reverse questions |
 | `look_test.py`, `looks_table.py` | what the model says about the ink on black pictures |
 | `bench_table.py` | result tables |
+| `free_read.py` | judging the generated replies of the free-response form; its result table |
+| `colour_pool.py` | colours by role (`--schemes pool<r>`): the drawn reference for letters, and the screening of colours |
 | `attn_where.py`, `attn_table.py` | where the answering position of the language model looks: black, drawn, adapter |
 | `role_mapping.py` | the mapping read off the roles of the digits in the item files |
 | `vlm.py`, `scene_lib.py`, `common.py` | model families, drawing, shared helpers |
 | `jobs/` | Slurm job scripts |
 | `benchmark/` | item files and format |
-| `data/` | the current format with its pictures: test items of five tasks, and every picture of a training run (`data/README.md`) |
+| `data/` | the current format with its pictures: test items of five tasks, every picture of a training run (`data/README.md`), and examples of the four tasks in the free-response form with digits and with letters (`data/tasks_free/README.md`) |

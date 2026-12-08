@@ -1,4 +1,4 @@
-"""The benchmark: tasks on pictures of block digits, all drawn in black.
+"""The benchmark: tasks on pictures of block digits (or letters, --set letters), all drawn in black.
 
 A picture shows many small digits of two kinds: the target digit and the background digit. The answer depends on WHERE the
 target digits are, so they have to be told from the background digits and seen together (the classic embedded-figures test of
@@ -21,9 +21,25 @@ Digit pairs (--role_mix): the digits 1-9 fall into a pattern class (looks.PATTER
 target in most of its items and a background-class digit is the background in most of its. Default 60 / 20 / 10 / 10:
 shares of items with (pattern target, background-class background), the reverse, both pattern, both background.
 
+The form in use since 2026-12-08 (data/tasks_free/, jobs/tasks_free.sbatch): four tasks, each answer read from the reply that
+the model writes (free_read.py); nothing is read from scores of candidate answers.
+  figure --open            free response: "What shape do the 2s form? Answer with one word." Only the shape's own word counts.
+  count                    free response: any number can be answered.
+  inout --inout_sides      five answers: the single target is inside the square, or above, below, left or right of it      chance 20%
+  path --no_dead_ends      only the path itself is made of targets (no dead-end pieces at the other two exits)           chance 33.3%
+  --answer_only            every question ends with "Reply with the answer only, without any explanation."
+  --figures A B ...        figure: the shapes of the items (default: square triangle diamond cross). Further shapes that can be
+                           asked for: rectangle circle star heart pentagon hexagon (POINTS).
+  --set letters            the symbols are letters instead of digits: pairs of similar letters (--letter_pairs; both orders of
+                           each pair, the ordered pairs in turn, four items each round), drawn in DejaVu Sans Bold. In the
+                           question a letter stands in quotation marks ('Most of them are "d"s and some are "b"s'). Letters have
+                           no classes, so --role_mix does not apply.
+
 Picture versions of the same item:
   plain            every digit black: the TEST picture
-  --schemes NAME   the digit -> look mapping NAME of looks.py drawn into the picture (what a code could give at best)
+  --schemes NAME   the digit -> look mapping NAME of looks.py drawn into the picture (what a code could give at best);
+                   pool<r>: colours by ROLE - the targets one colour, the background another, the pair of colours set by the
+                   item's number (colour_pool.py). Used for letters, and to screen colours for a digit mapping
   --targets_only   only the target digits (what the model can do when nothing is in the way)
 
 Scoring: figure, odd, count, shift: the reply is generated and the last answer word in it counts. path, inout: forced choice
@@ -35,7 +51,8 @@ With SYN_ADAPTER / SYN_TAG set, the trained vision adapter is folded into the mo
 with SYN_INJECT or SYN_PROJECT see inject.py.
 
 Output: results/<model>/embedded/<name>_s<symbol>.jsonl and embedded_<name>.json
-        name = [<task>_]digits9_<scattered|grid>[_<scheme>][_targets_only]<label>
+        name = [<task>_]<set>_<scattered|grid>[_shapes<n>][_open][_sides][_<scheme>][_targets_only]<label>
+               (_shapes<n>: --figures with n shapes; _open: path --no_dead_ends; _sides: inout --inout_sides)
 """
 import argparse
 import itertools
@@ -46,6 +63,7 @@ import re
 import numpy as np
 from PIL import Image, ImageDraw, ImageFont
 
+import colour_pool
 import looks
 from common import FONT_BOLD, out_dir, save_json
 from scene_lib import Scenes
@@ -55,6 +73,23 @@ POINTS = {"triangle": [(0, 0), (-0.5, 1), (0.5, 1), (-1, 2), (0, 2), (1, 2)],   
           "square": [(-1, 0), (0, 0), (1, 0), (-1, 1), (1, 1), (-1, 2), (0, 2), (1, 2)],
           "diamond": [(0, 0), (-0.5, 0.5), (0.5, 0.5), (-1, 1), (1, 1), (-0.5, 1.5), (0.5, 1.5), (0, 2)],
           "cross": [(0, 0), (0, 1), (0, 2), (-1, 1), (1, 1), (0, 0.5), (0, 1.5), (-0.5, 1), (0.5, 1)]}
+# More shapes for the figure task (--figures), closed outlines of the kind of square and triangle, in units of --step:
+# rectangle 3 x 1.5 (10 points) | circle, radius 1.25, 10 points | star, 5 tips at 1.5 and 5 inner corners at 0.6 |
+# heart (10 points) | pentagon, radius 1.35, corners + side middles | hexagon, radius 1.4, corners + side middles.
+# Least distance between two points: 0.70 step (cross: 0.5).
+def _ring(n, radius, turn=-90.0):
+    return [(radius * float(np.cos(np.radians(turn + 360.0 * k / n))), radius * float(np.sin(np.radians(turn + 360.0 * k / n)))) for k in range(n)]
+
+
+def _polygon(n, radius):
+    c = _ring(n, radius)
+    return c + [((c[k][0] + c[(k + 1) % n][0]) / 2, (c[k][1] + c[(k + 1) % n][1]) / 2) for k in range(n)]
+
+
+POINTS.update({"rectangle": [(x, y) for y in (0, 1.5) for x in range(4)] + [(0, 0.75), (3, 0.75)], "circle": _ring(10, 1.25),
+               "star": _ring(5, 1.5) + _ring(5, 0.6, -90.0 + 36.0),
+               "heart": [(0, 2.2), (-0.6, 1.6), (0.6, 1.6), (-1.15, 0.95), (1.15, 0.95), (-1.3, 0.25), (1.3, 0.25), (-0.7, -0.2), (0.7, -0.2), (0, 0.3)],
+               "pentagon": _polygon(5, 1.35), "hexagon": _polygon(6, 1.4)})
 QUADRANTS = ["top-left", "top-right", "bottom-left", "bottom-right"]
 COUNTS = ["3", "4", "5", "6", "7", "8"]
 EXITS = ["A", "B", "C"]
@@ -74,6 +109,11 @@ QUESTIONS = {
     "inout": "The image shows a grid of small symbols. Most of them are {d}s and some are {t}s. The {t}s form the outline of a square, and "
              "there is one more {t} that is not part of the outline. Is this single {t} inside the square or outside it? "
              "Answer with one word: inside or outside."}
+INOUT_SIDES = ("The image shows a grid of small symbols. Most of them are {d}s and some are {t}s. The {t}s form the outline of a square, and "
+               "there is one more {t} that is not part of the outline. Where is this single {t}: inside the square, above it, below it, "
+               "to the left of it or to the right of it? Answer with one of: inside, above, below, left, right.")
+SIDES5 = ["inside", "above", "below", "left", "right"]
+OPTIONS_SENTENCE = "Answer with one of: square, triangle, diamond, cross."
 
 p = argparse.ArgumentParser()
 p.add_argument("--model", required=True, help="a model id, or 'export' to write the benchmark files")
@@ -83,7 +123,17 @@ p.add_argument("--n_items", type=int, default=400)
 p.add_argument("--role_mix", type=float, nargs=4, default=[60, 20, 10, 10], metavar=("PB", "BP", "PP", "BB"),
                help="shares of items (any unit) whose (target / background) digits are (pattern class / background class), "
                     "(background / pattern), (pattern / pattern), (background / background)")
-p.add_argument("--schemes", nargs="+", default=None, help="mappings of looks.py drawn into the picture, each run on the same items")
+p.add_argument("--set", choices=["digits9", "letters"], default="digits9", help="the symbols: the digits 1-9, or pairs of similar letters")
+p.add_argument("--letter_pairs", nargs="+", default=["b/d", "p/q", "b/p", "d/q", "n/u", "M/W", "E/F", "O/Q", "P/R", "I/T", "D/O"],
+               help="--set letters: the pairs, each used in both orders. Default: the same strokes in another arrangement (b/d p/q b/p d/q "
+                    "n/u M/W) and one stroke more (E/F O/Q P/R I/T D/O). C/G is left out: C is an exit letter of the path task")
+p.add_argument("--figures", nargs="+", default=None, help="figure: the shapes of the items (keys of POINTS); default square triangle diamond cross")
+p.add_argument("--open", action="store_true", help="figure: free response ('What shape do the 2s form? Answer with one word.')")
+p.add_argument("--inout_sides", action="store_true", help="inout: five answers (inside, above, below, left, right)")
+p.add_argument("--no_dead_ends", action="store_true", help="path: no dead-end pieces at the other two exits")
+p.add_argument("--answer_only", action="store_true", help="add 'Reply with the answer only, without any explanation.' to every question")
+p.add_argument("--schemes", nargs="+", default=None,
+               help="mappings of looks.py drawn into the picture, or pool<r> (colours by role, colour_pool.py); each run on the same items")
 p.add_argument("--targets_only", action="store_true", help="only the target digits are drawn")
 p.add_argument("--choice", action="store_true", help="forced choice by the first reply token (see the top of the file); used for path and inout")
 p.add_argument("--direct", action="store_true",
@@ -101,7 +151,11 @@ p.add_argument("--max_new_tokens", type=int, default=400, help="room for models 
 p.add_argument("--batch_size", type=int, default=8)
 p.add_argument("--seed", type=int, default=0)
 args = p.parse_args()
-ANSWERS = ANSWERS_OF[args.task]
+assert not args.figures or (args.task == "figure" and all(f in POINTS for f in args.figures)), "--figures: figure task, shapes of POINTS"
+assert not args.open or (args.task == "figure" and not args.choice), "--open: figure without --choice"
+assert not args.inout_sides or args.task == "inout"
+assert not args.no_dead_ends or args.task == "path"
+ANSWERS = list(args.figures) if args.figures else SIDES5 if args.inout_sides else ANSWERS_OF[args.task]
 LAYOUT = "grid" if args.task in GRID_TASKS else "scattered"
 args.grid = args.grid or (7 if args.task == "path" else 9)
 
@@ -125,6 +179,12 @@ def role_plan():
     return [plan[k] for k in r.permutation(len(plan))]
 
 
+def letter_plan():
+    """--set letters: both orders of every pair, the ordered pairs in turn (four items each round); the number sets the answer."""
+    pairs = [o for pr in args.letter_pairs for o in (tuple(pr.split("/")), tuple(pr.split("/"))[::-1])]
+    return [(pairs[(i // 4) % len(pairs)], i) for i in range(args.n_items)]
+
+
 def reached(cells, start):
     """The cells that can be reached from start by steps to the four neighbours, staying on cells."""
     seen, todo = {start}, [start]
@@ -137,7 +197,7 @@ def reached(cells, start):
     return seen
 
 
-def make_path(rng, n, answer):
+def make_path(rng, n, answer, dead_ends=True):
     """Hidden path: target cells of an n x n grid. A path runs from the start (start row, first column) to the exit number
     `answer` (last column), to the right with up to two vertical pieces; each of the other two exits has a dead-end piece
     of 2-4 cells (half of them with a bend) that does not touch the path. Returns start row, exit rows, path, dead ends."""
@@ -153,7 +213,7 @@ def make_path(rng, n, answer):
                 | {(r, c2) for r in span(mid, goal)} | {(goal, c) for c in range(c2, n)})
         dead, pieces = set(), []
         for k, x in enumerate(exits):
-            if k != answer:
+            if k != answer and dead_ends:
                 length = int(rng.randint(2, 5))
                 piece = {(x, c) for c in range(n - length, n)}
                 if rng.rand() < 0.5:
@@ -211,16 +271,16 @@ def inout_plan(n, e=5):
 
 def make_items():
     rng = np.random.RandomState(args.seed)
-    plan = role_plan()
+    plan = letter_plan() if args.set == "letters" else role_plan()
     items = []
-    if args.task == "inout":
+    if args.task == "inout" and not args.inout_sides:
         zone, squares, fits, W, ring_at = inout_plan(args.grid)
     for i in range(args.n_items):
         (target, distractor), number = plan[i]
         item = {"id": i, "figure": ANSWERS[number % len(ANSWERS)], "target": target, "distractor": distractor}
         if args.task == "path":
             n = args.grid
-            start, exits, path, dead = make_path(rng, n, number % 3)
+            start, exits, path, dead = make_path(rng, n, number % 3, not args.no_dead_ends)
             item.update(cells=sorted(path + dead), start_row=start, exit_rows=exits, path=path, dead_ends=dead,
                         jitter=rng.randint(-args.jitter, args.jitter + 1, size=(n, n, 2)).tolist())
         elif args.task == "shift":             # the outline of a figure (5 x 5 box) at a place from which it can move two cells in its direction
@@ -231,6 +291,31 @@ def make_items():
             c0 = int(rng.randint(max(0, -dc), n - e + 1 - max(0, dc)))
             first = sorted((r0 + r, c0 + c) for r, c in outline(kind, e))
             item.update(outline=kind, cells=first, cells2=[(r + dr, c + dc) for r, c in first],
+                        jitter=rng.randint(-args.jitter, args.jitter + 1, size=(n, n, 2)).tolist())
+        elif args.task == "inout" and args.inout_sides:      # the single target in the middle of the square (5 x 5), or outside it beside one of the
+            n, e = args.grid, 5                              # three middle places of a side; one free cell between it and the outline in every case
+            k = int(rng.randint(1, e - 1))
+            before = lambda: int(rng.randint(2, n - e + 1))          # noqa: E731  (room for the single target before the square)
+            after = lambda: int(rng.randint(0, n - e - 1))           # noqa: E731  (room after the square)
+            free = lambda: int(rng.randint(0, n - e + 1))            # noqa: E731
+            if item["figure"] == "inside":
+                a, b = free(), free()
+                lone = (a + e // 2, b + e // 2)
+            elif item["figure"] == "left":
+                a, b = free(), before()
+                lone = (a + k, b - 2)
+            elif item["figure"] == "right":
+                a, b = free(), after()
+                lone = (a + k, b + e + 1)
+            elif item["figure"] == "above":
+                a, b = before(), free()
+                lone = (a - 2, b + k)
+            else:
+                a, b = after(), free()
+                lone = (a + e + 1, b + k)
+            ring = {(a + r, b + c) for r, c in outline("square", e)}
+            assert lone not in ring and 0 <= min(lone) and max(lone) < n
+            item.update(cells=sorted(ring | {lone}), lone=list(lone), box=[a, b],
                         jitter=rng.randint(-args.jitter, args.jitter + 1, size=(n, n, 2)).tolist())
         elif args.task == "inout":
             n = args.grid
@@ -252,6 +337,8 @@ def make_items():
 
 
 def pair_kind(i):
+    if args.set == "letters":
+        return "letters"
     name = lambda d: "pattern" if d in looks.PATTERN else "background"          # noqa: E731
     return name(i["target"]) + "/" + name(i["distractor"])
 
@@ -325,42 +412,56 @@ scheme = None          # set in the loops below
 
 
 def picture(item, symbol, second=False):
-    colour = looks.LOOKS[scheme] if scheme else {d: "black" for d in "123456789"}
+    if scheme and scheme.startswith("pool"):          # colours by role: the pair of colours is set by the item's number
+        colour = dict(zip((item["target"], item["distractor"]), colour_pool.pair(item["id"], int(scheme[4:]))))
+    else:
+        colour = looks.LOOKS[scheme] if scheme else {}
     draw = Scenes(["1"], ["black"], size=symbol)
+    tile = {d: (draw.glyph if args.set == "letters" else draw.digit)(d, colour.get(d, "black")) for d in (item["target"], item["distractor"])}
     img = Image.new("RGB", (512, 512), "white")
     symbols = geometry(item, symbol, second)
     if args.task not in GRID_TASKS:    # background digits first, the targets on top
         symbols = symbols[len(places(item, symbol)[0]):] + symbols[:len(places(item, symbol)[0])]
     for d, x, y in symbols:
         if not (args.targets_only and d != item["target"]):
-            img.paste(draw.digit(d, colour[d]), (int(x), int(y)))
+            img.paste(tile[d], (int(x), int(y)))
     if args.task == "path":
         for text, x, y in marks(item, symbol):
             img.paste(letter(text, symbol), (int(x), int(y)))
     return img
 
 
-DIRECT = " Reply with the answer only, without any explanation." if args.direct and args.task != "path" else ""
+DIRECT = " Reply with the answer only, without any explanation." if args.answer_only or (args.direct and args.task != "path") else ""
 IMAGES = (False, True) if args.task == "shift" else (False,)          # shift shows two pictures
 
 
 def ask(i):
-    return QUESTIONS[args.task].format(d=i["distractor"], t=i["target"])
+    d, t = i["distractor"], i["target"]
+    if args.set == "letters":          # a letter is written in quotation marks: Most of them are "d"s and some are "b"s
+        d, t = f'"{d}"', f'"{t}"'
+    q = INOUT_SIDES if args.inout_sides else QUESTIONS[args.task]
+    if args.open:                      # the open question asks for the SHAPE ("What figure do the 8s form?" without the list of options is
+        assert q.count(OPTIONS_SENTENCE) == 1 and q.count("What figure do the") == 1          # read as "which numeral")
+        q = q.replace(OPTIONS_SENTENCE, "Answer with one word.").replace("What figure do the", "What shape do the")
+    return q.format(d=d, t=t)
 
 
 def file_name():
-    return (("" if args.task == "figure" else args.task + "_") + f"digits9_{LAYOUT}" + (f"_{scheme}" if scheme else "")
+    return (("" if args.task == "figure" else args.task + "_") + f"{args.set}_{LAYOUT}" + (f"_shapes{len(args.figures)}" if args.figures else "")
+            + ("_open" if args.no_dead_ends else "") + ("_sides" if args.inout_sides else "") + (f"_{scheme}" if scheme else "")
             + ("_targets_only" if args.targets_only else "") + args.label)
 
 
 def said(reply):
-    """The answers named in the reply, in order (a reply that reasons first: the last one counts)."""
+    """The answers named in the reply, in order (a reply that reasons first: the last one counts). This is the quick reading
+    saved with every row; the numbers of the free-response form are judged by free_read.py."""
     if args.task == "path":
         return re.findall(r"\b([ABC])\b", reply)
     if args.task == "count":
         return re.findall(r"\d+", reply)
     reply = reply.lower().replace("upper", "top").replace("lower", "bottom")          # 'upper left', 'lower-right' -> top-left, bottom-right
-    return re.findall(r"\b(" + "|".join(ANSWERS) + r")\b", re.sub(r"\b(top|bottom)[\s-]+(left|right)\b", r"\1-\2", reply))
+    low = {a.lower(): a for a in ANSWERS}
+    return [low[w] for w in re.findall(r"\b(" + "|".join(low) + r")\b", re.sub(r"\b(top|bottom)[\s-]+(left|right)\b", r"\1-\2", reply))]
 
 
 items = make_items()
@@ -382,8 +483,8 @@ if args.model == "export":
                 if variant == "plain":
                     symbols_ = [[d, round(float(x), 1), round(float(y), 1)] for d, x, y in geometry(i, symbol)]
                     rows_.append({"id": f"{name_}_s{symbol}", "item": name_, "task": args.task, "split": args.split, "symbol_size": symbol,
-                                  "image": f"images/{{variant}}/s{symbol}/{name_}.png", "question": ask(i), "options": ANSWERS, "answer": i["figure"],
-                                  "target": i["target"], "distractor": i["distractor"], "pair_kind": pair_kind(i), "layout": LAYOUT,
+                                  "image": f"images/{{variant}}/s{symbol}/{name_}.png", "question": ask(i) + DIRECT, "options": ANSWERS, "answer": i["figure"],
+                                  "target": i["target"], "distractor": i["distractor"], "set": args.set, "pair_kind": pair_kind(i), "layout": LAYOUT,
                                   "n_symbols": len(symbols_), "symbols": symbols_, "generator_seed": args.seed,
                                   **({"marks": [[t_, round(x_, 1), round(y_, 1)] for t_, x_, y_ in marks(i, symbol)], "grid": args.grid,
                                       "start_row": i["start_row"], "exit_rows": dict(zip(EXITS, i["exit_rows"])), "path_cells": i["path"],
@@ -391,7 +492,8 @@ if args.model == "export":
                                   **({"image_second": f"images/{{variant}}/s{symbol}/{name_}_second.png", "grid": args.grid, "figure": i["outline"],
                                       "symbols_second": [[d, round(float(x), 1), round(float(y), 1)] for d, x, y in geometry(i, symbol, True)]}
                                      if args.task == "shift" else {}),
-                                  **({"grid": args.grid, "single_target_cell": i["lone"]} if args.task == "inout" else {})})
+                                  **({"grid": args.grid, "single_target_cell": i["lone"]} if args.task == "inout" else {}),
+                                  **({"square_at": i["box"]} if args.inout_sides else {})})
     if rows_:
         with open(os.path.join(root_, "items.jsonl"), "w") as f_:
             for r_ in rows_:
@@ -458,7 +560,7 @@ for scheme in (args.schemes or [None]):
                     named = said(reply)
                     answer = named[-1] if named else None
                     f.write(json.dumps({"id": i["id"], "figure": i["figure"], "target": i["target"], "distractor": i["distractor"],
-                                        **({"scores": kept[i["id"]]} if i["id"] in kept else {}),
+                                        **({"scores": kept[i["id"]]} if i["id"] in kept else {}), **({"asked": "shape"} if args.open else {}),
                                         "reply": reply, "answer": answer, "right": answer == i["figure"]}) + "\n")
         done = read(path)
         summary[symbol] = {"n": len(done), "accuracy": float(np.mean([r["right"] for r in done]) * 100),

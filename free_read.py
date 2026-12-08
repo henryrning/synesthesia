@@ -1,0 +1,96 @@
+"""Judging the free-response form of the tasks (embedded.py: figure --open, count, inout --inout_sides, path --no_dead_ends,
+all with --answer_only): right or wrong is read from the reply the model wrote. Nothing is read from scores of candidate answers.
+
+  figure     the first shape word in the reply. Only the shape's own word counts: rhombus for diamond and plus for cross are
+             the two synonyms accepted; circle for a diamond, rectangle for a square and square for a rectangle are wrong.
+  count      the reply's number: a bare number (digits or a number word); in a sentence, the first number after the mentions of
+             the target ("8s") are removed. Any number can be answered.
+  inout5     the last of inside | above | below | left | right named in the reply.
+  pathopen   the last exit letter (A, B, C) named in the reply.
+
+Per task: accuracy on the black pictures, with the colours drawn, with the targets alone, and of each adapted model on the black
+pictures; the change against black in points with a paired 95% interval (items resampled, 4000 times); for figure the accuracy
+per shape; the replies given most often.
+
+usage: free_read.py <model folder> [name=<results folder of an adapted model> ...]
+       e.g. LABEL=_fd free_read.py Qwen3.6-27B adapter=Qwen3.6-27B__distil_w03
+env:   SET     digits9 (default) or letters             LABEL   suffix of the result files (embedded.py --label)
+       CUE     the schemes drawn, default id9_basic (digits9) or "pool0 pool1 pool2" (letters); several: the mean of them
+       SHAPES  n: the figure files of a run with --figures and n shapes (..._shapes<n>...)
+       TASKS   default: figure count inout5 pathopen     SIZE    symbol size, default 48
+"""
+import collections
+import json
+import os
+import re
+import sys
+
+import numpy as np
+
+HERE = os.path.dirname(os.path.abspath(__file__))
+SET, LABEL, SIZE = os.environ.get("SET", "digits9"), os.environ.get("LABEL", ""), os.environ.get("SIZE", "48")
+CUE = os.environ.get("CUE", "pool0 pool1 pool2" if SET == "letters" else "id9_basic").split()
+STEM = {"figure": f"{SET}_scattered" + (f"_shapes{os.environ['SHAPES']}" if os.environ.get("SHAPES") else ""), "count": f"count_{SET}_scattered",
+        "inout5": f"inout_{SET}_grid_sides", "pathopen": f"path_{SET}_grid_open"}
+OPT = {"count": ["3", "4", "5", "6", "7", "8"], "inout5": ["inside", "above", "below", "left", "right"], "pathopen": ["A", "B", "C"]}
+TASKS = [t for t in STEM if t in os.environ.get("TASKS", "figure count inout5 pathopen").split()]
+NUM = {w: str(i) for i, w in enumerate("zero one two three four five six seven eight nine ten eleven twelve thirteen fourteen fifteen sixteen".split())}
+SYN = {"square": "square", "triangle": "triangle", "diamond": "diamond", "rhombus": "diamond", "cross": "cross", "plus": "cross",
+       "rectangle": "rectangle", "circle": "circle", "star": "star", "heart": "heart", "pentagon": "pentagon", "hexagon": "hexagon"}
+
+
+def judge(task, reply, target):
+    s = reply.split("</think>")[-1].strip().lower()
+    if task == "count":
+        bare = re.fullmatch(r"\W*(\d+|[a-z]+)\W*", s)
+        if bare and (bare.group(1).isdigit() or bare.group(1) in NUM):
+            return NUM.get(bare.group(1), bare.group(1)), True
+        s2 = re.sub(r"\b%s['’]?s\b" % re.escape(str(target)), " ", s)
+        found = re.findall(r"\b(\d+|" + "|".join(NUM) + r")\b", s2)
+        return (NUM.get(found[0], found[0]) if found else None), False
+    if task == "inout5":          # the last of the five answers named (as embedded.py reads a reply that reasons first)
+        found = re.findall(r"\b(" + "|".join(OPT[task]) + r")\b", s)
+        return (found[-1] if found else None), bool(re.fullmatch(r"\W*[a-z]+\W*", s))
+    if task == "pathopen":        # the last exit letter named
+        found = re.findall(r"\b([ABC])\b", reply.split("</think>")[-1])
+        return (found[-1] if found else None), bool(re.fullmatch(r"\W*[ABC]\W*", reply.split("</think>")[-1].strip()))
+    found = re.findall(r"\b(" + "|".join(SYN) + r")s?\b", s)
+    return (SYN[found[0]] if found else None), bool(re.fullmatch(r"\W*(an? )?[a-z+]+\W*", s))
+
+
+def right(folder, task, cond):
+    f = os.path.join(HERE, "results", folder, "embedded", f"{STEM[task]}{cond}{LABEL}_s{SIZE}.jsonl")
+    if not os.path.exists(f):
+        return None, None
+    rows = sorted([json.loads(line) for line in open(f)], key=lambda r: r["id"])
+    if task == "figure" and any(r.get("asked") != "shape" for r in rows):          # rows of the question with the list of options
+        return None, None
+    return np.array([float(judge(task, r["reply"], r["target"])[0] == str(r["figure"])) for r in rows]) * 100, rows
+
+
+if __name__ == "__main__":
+    model, others = sys.argv[1], [a.split("=", 1) for a in sys.argv[2:]]
+    rng = np.random.default_rng(0)
+    for task in TASKS:
+        print(f"== {task} ({model}, {SET})")
+        base, base_rows = right(model, task, "")
+        drawn = [right(model, task, "_" + c)[0] for c in CUE]
+        lines = [("black", base, base_rows), ("drawn", None if any(d is None for d in drawn) else np.mean(drawn, 0), None),
+                 ("alone", *right(model, task, "_targets_only"))] + [(name, *right(folder, task, "")) for name, folder in others]
+        for name, acc, rows in lines:
+            if acc is None or (base is not None and len(acc) != len(base)):
+                print(f"  {name:10s} --")
+                continue
+            change = ""
+            if base is not None and name != "black":
+                d = acc - base
+                boot = d[rng.integers(0, len(d), (4000, len(d)))].mean(1)
+                change = " (%+.1f [%+.1f, %+.1f])" % (d.mean(), *np.percentile(boot, [2.5, 97.5]))
+            extra = ""
+            if task == "figure" and base_rows is not None:
+                shapes = sorted({r["figure"] for r in base_rows}, key=[r["figure"] for r in base_rows].index)
+                extra = " | " + ", ".join(f"{s} {acc[[r['figure'] == s for r in base_rows]].mean():.0f}" for s in shapes)
+            if rows is not None:
+                top = collections.Counter(r["reply"].split("</think>")[-1].strip()[:18] for r in rows).most_common(5)
+                extra += f" | replies {top}"
+            print(f"  {name:10s} {acc.mean():5.1f}{change}{extra}")

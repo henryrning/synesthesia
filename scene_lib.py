@@ -11,11 +11,14 @@ import os
 import sys
 
 import numpy as np
-from PIL import Image, ImageDraw
+from PIL import Image, ImageDraw, ImageFont
+
+from common import FONT_BOLD
 
 REPO = os.environ.get("BINDING_REPO", "")
 SHAPE_INDEX = dict(zip(["airplane", "triangle", "cloud", "X-shape", "umbrella", "pentagon", "heart", "star", "circle", "square", "spade",
                         "scissors", "infinity", "check mark", "right-arrow"], [6, 9, 21, 24, 34, 59, 96, 98, 100, 101, 51, 60, 5, 85, 29]))
+GLYPH_PX = {}          # letters: font size per tile size (Scenes.glyph)
 STROKES = {"1": "bc", "2": "abged", "3": "abgcd", "4": "fgbc", "5": "afgcd", "6": "afgecd", "7": "abc", "8": "abcdefg", "9": "abfgcd"}
 
 
@@ -23,6 +26,21 @@ class Scenes:
     def __init__(self, shapes, colours, size=40, seed=0):
         self.shapes, self.colours, self.size, self.seed = list(shapes), list(colours), size, seed
         self.images = None          # the generator's shape images, loaded when a shape is first drawn
+
+    def glyph(self, which, name):
+        """A letter in colour `name` on a white tile, DejaVu Sans Bold (common.FONT_BOLD): the font size at which the "8" is as
+        high as the block digit (0.76 of the tile); the letter centred sideways and standing on the line of the "8".
+        SYN_SMOOTH as in digit()."""
+        up = int(os.environ.get("SYN_SMOOTH", 1))
+        n = self.size * up
+        if n not in GLYPH_PX:
+            top, bottom = ImageFont.truetype(FONT_BOLD, 200).getbbox("8")[1::2]
+            GLYPH_PX[n] = round(200 * 0.76 * n / (bottom - top))
+        f = ImageFont.truetype(FONT_BOLD, GLYPH_PX[n])
+        (l8, t8, r8, b8), (l, t, r, b) = f.getbbox("8"), f.getbbox(which)
+        img = Image.new("RGB", (n, n), "white")
+        ImageDraw.Draw(img).text(((n - (r - l)) / 2 - l, (n - (b8 - t8)) / 2 - t8), which, fill=name, font=f)
+        return img if up == 1 else img.resize((self.size, self.size), Image.LANCZOS)
 
     def digit(self, which, name):
         """A block digit in colour `name`, on a white tile of size x size pixels. SYN_SMOOTH > 1 (the format of data/: 4)
