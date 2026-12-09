@@ -166,6 +166,8 @@ SET=letters LABEL=_fd python free_read.py Qwen3.6-27B
 T_TASKS=figure T_FIGURES="rectangle circle star heart pentagon hexagon" T_N=300 T_CONDS="alone black drawn" sbatch --export=ALL jobs/tasks_free.sbatch
 ```
 
+Pictures with more than one kind of background digit (`embedded.py --kinds`, `T_KINDS`) and the run that tests them: `README_kinds.md`.
+
 Dev items are for choosing settings (`T_SPLIT=dev`); test items are for reporting.
 
 ## Files

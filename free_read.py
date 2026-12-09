@@ -18,6 +18,7 @@ env:   SET     digits9 (default) or letters             LABEL   suffix of the re
        CUE     the schemes drawn, default id9_basic (digits9) or "pool0 pool1 pool2" (letters); several: the mean of them
        SHAPES  n: the figure files of a run with --figures and n shapes (..._shapes<n>...)
        TASKS   default: figure count inout5 pathopen     SIZE    symbol size, default 48
+       KINDS   k: the files of a run with --kinds k (..._kinds<k>...): k kinds of background digit
 """
 import collections
 import json
@@ -33,6 +34,8 @@ CUE = os.environ.get("CUE", "pool0 pool1 pool2" if SET == "letters" else "id9_ba
 STEM = {"figure": f"{SET}_scattered" + (f"_shapes{os.environ['SHAPES']}" if os.environ.get("SHAPES") else ""), "count": f"count_{SET}_scattered",
         "inout5": f"inout_{SET}_grid_sides", "pathopen": f"path_{SET}_grid_open"}
 OPT = {"count": ["3", "4", "5", "6", "7", "8"], "inout5": ["inside", "above", "below", "left", "right"], "pathopen": ["A", "B", "C"]}
+if os.environ.get("KINDS", "1") != "1":
+    STEM = {t: stem + f"_kinds{os.environ['KINDS']}" for t, stem in STEM.items()}
 TASKS = [t for t in STEM if t in os.environ.get("TASKS", "figure count inout5 pathopen").split()]
 NUM = {w: str(i) for i, w in enumerate("zero one two three four five six seven eight nine ten eleven twelve thirteen fourteen fifteen sixteen".split())}
 SYN = {"square": "square", "triangle": "triangle", "diamond": "diamond", "rhombus": "diamond", "cross": "cross", "plus": "cross",
@@ -72,7 +75,7 @@ if __name__ == "__main__":
     model, others = sys.argv[1], [a.split("=", 1) for a in sys.argv[2:]]
     rng = np.random.default_rng(0)
     for task in TASKS:
-        print(f"== {task} ({model}, {SET})")
+        print(f"== {task} ({model}, {SET}" + (f", {os.environ['KINDS']} kinds of background digit" if "_kinds" in STEM[task] else "") + ")")
         base, base_rows = right(model, task, "")
         drawn = [right(model, task, "_" + c)[0] for c in CUE]
         lines = [("black", base, base_rows), ("drawn", None if any(d is None for d in drawn) else np.mean(drawn, 0), None),

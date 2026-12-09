@@ -34,6 +34,12 @@ the model writes (free_read.py); nothing is read from scores of candidate answer
                            each pair, the ordered pairs in turn, four items each round), drawn in DejaVu Sans Bold. In the
                            question a letter stands in quotation marks ('Most of them are "d"s and some are "b"s'). Letters have
                            no classes, so --role_mix does not apply.
+  --kinds K                more than one kind of background digit (K = 2, 3 or 4; digits, not shift): the item's own background digit
+                           and K - 1 further digits, in equal shares at places drawn from the item's number. The places of all digits,
+                           the targets and the answer are those of the item with one kind, and so is the picture with the targets alone.
+                           The further digits come from the class of the item's background digit (looks.PATTERN / looks.BACKGROUND) and,
+                           when that class has none left, from the other class; never the target. The question names every background
+                           digit: "Most of them are 5s, 8s and 4s and some are 2s."
 
 Picture versions of the same item:
   plain            every digit black: the TEST picture
@@ -51,8 +57,8 @@ With SYN_ADAPTER / SYN_TAG set, the trained vision adapter is folded into the mo
 with SYN_INJECT or SYN_PROJECT see inject.py.
 
 Output: results/<model>/embedded/<name>_s<symbol>.jsonl and embedded_<name>.json
-        name = [<task>_]<set>_<scattered|grid>[_shapes<n>][_open][_sides][_<scheme>][_targets_only]<label>
-               (_shapes<n>: --figures with n shapes; _open: path --no_dead_ends; _sides: inout --inout_sides)
+        name = [<task>_]<set>_<scattered|grid>[_shapes<n>][_open][_sides][_kinds<k>][_<scheme>][_targets_only]<label>
+               (_shapes<n>: --figures with n shapes; _open: path --no_dead_ends; _sides: inout --inout_sides; _kinds<k>: --kinds k)
 """
 import argparse
 import itertools
@@ -132,6 +138,9 @@ p.add_argument("--open", action="store_true", help="figure: free response ('What
 p.add_argument("--inout_sides", action="store_true", help="inout: five answers (inside, above, below, left, right)")
 p.add_argument("--no_dead_ends", action="store_true", help="path: no dead-end pieces at the other two exits")
 p.add_argument("--answer_only", action="store_true", help="add 'Reply with the answer only, without any explanation.' to every question")
+p.add_argument("--kinds", type=int, default=1,
+               help="kinds of background digit in a picture, 1 to 4 (--set digits9, not shift): the item's own background digit and further "
+                    "digits of its class in equal shares; the places of the digits, the targets and the answer do not change")
 p.add_argument("--schemes", nargs="+", default=None,
                help="mappings of looks.py drawn into the picture, or pool<r> (colours by role, colour_pool.py); each run on the same items")
 p.add_argument("--targets_only", action="store_true", help="only the target digits are drawn")
@@ -155,6 +164,7 @@ assert not args.figures or (args.task == "figure" and all(f in POINTS for f in a
 assert not args.open or (args.task == "figure" and not args.choice), "--open: figure without --choice"
 assert not args.inout_sides or args.task == "inout"
 assert not args.no_dead_ends or args.task == "path"
+assert args.kinds == 1 or (args.set == "digits9" and args.task != "shift" and 2 <= args.kinds <= 4), "--kinds: 1 to 4, digits, not shift"
 ANSWERS = list(args.figures) if args.figures else SIDES5 if args.inout_sides else ANSWERS_OF[args.task]
 LAYOUT = "grid" if args.task in GRID_TASKS else "scattered"
 args.grid = args.grid or (7 if args.task == "path" else 9)
@@ -183,6 +193,18 @@ def letter_plan():
     """--set letters: both orders of every pair, the ordered pairs in turn (four items each round); the number sets the answer."""
     pairs = [o for pr in args.letter_pairs for o in (tuple(pr.split("/")), tuple(pr.split("/"))[::-1])]
     return [(pairs[(i // 4) % len(pairs)], i) for i in range(args.n_items)]
+
+
+def background_kinds(target, distractor, i):
+    """--kinds: the background digits of item i: its own background digit first, then further digits of the same class (looks.PATTERN /
+    looks.BACKGROUND) and, when that class has none left, of the other class, in an order drawn from the item's number; never the target."""
+    if args.kinds == 1:
+        return [distractor]
+    r = np.random.RandomState(1000003 * (args.seed + 1) + i)
+    own = looks.PATTERN if distractor in looks.PATTERN else looks.BACKGROUND
+    same = [d for d in own if d not in (target, distractor)]
+    other = [d for d in "123456789" if d not in own and d != target]
+    return [distractor] + ([same[k] for k in r.permutation(len(same))] + [other[k] for k in r.permutation(len(other))])[:args.kinds - 1]
 
 
 def reached(cells, start):
@@ -277,7 +299,8 @@ def make_items():
         zone, squares, fits, W, ring_at = inout_plan(args.grid)
     for i in range(args.n_items):
         (target, distractor), number = plan[i]
-        item = {"id": i, "figure": ANSWERS[number % len(ANSWERS)], "target": target, "distractor": distractor}
+        item = {"id": i, "figure": ANSWERS[number % len(ANSWERS)], "target": target, "distractor": distractor,
+                "distractors": background_kinds(target, distractor, i)}
         if args.task == "path":
             n = args.grid
             start, exits, path, dead = make_path(rng, n, number % 3, not args.no_dead_ends)
@@ -397,15 +420,26 @@ def letter(text, symbol):
     return tile
 
 
+def spread(item, n):
+    """The digit of each of the n background places. --kinds: the kinds in equal shares (to within one), in an order drawn from the
+    item's number, so the same in every version of the picture."""
+    kinds = item["distractors"]
+    if len(kinds) == 1:
+        return kinds * n
+    order = np.random.RandomState(1000003 * (args.seed + 1) + 500000 + item["id"]).permutation(n)
+    return [kinds[k % len(kinds)] for k in order]
+
+
 def geometry(item, symbol, second=False):
     """[digit, x, y] of every digit of the picture (targets and background), as drawn in the plain version.
     second: the second picture of a shift item (the group of targets at its new place)."""
     if args.task in GRID_TASKS:
         inside = {tuple(c) for c in item["cells2" if second else "cells"]}
-        return [[item["target"] if (r, c) in inside else item["distractor"]] + list(grid_xy(item, r, c, symbol))
+        others = iter(spread(item, args.grid ** 2 - len(inside)))
+        return [[item["target"] if (r, c) in inside else next(others)] + list(grid_xy(item, r, c, symbol))
                 for r in range(args.grid) for c in range(args.grid)]
     targets, others = places(item, symbol)
-    return [[item["target"], x, y] for x, y in targets] + [[item["distractor"], x, y] for x, y in others]
+    return [[item["target"], x, y] for x, y in targets] + [[d, x, y] for d, (x, y) in zip(spread(item, len(others)), others)]
 
 
 scheme = None          # set in the loops below
@@ -413,11 +447,12 @@ scheme = None          # set in the loops below
 
 def picture(item, symbol, second=False):
     if scheme and scheme.startswith("pool"):          # colours by role: the pair of colours is set by the item's number
-        colour = dict(zip((item["target"], item["distractor"]), colour_pool.pair(item["id"], int(scheme[4:]))))
+        ours, theirs = colour_pool.pair(item["id"], int(scheme[4:]))
+        colour = {**{d: theirs for d in item["distractors"]}, item["target"]: ours}
     else:
         colour = looks.LOOKS[scheme] if scheme else {}
     draw = Scenes(["1"], ["black"], size=symbol)
-    tile = {d: (draw.glyph if args.set == "letters" else draw.digit)(d, colour.get(d, "black")) for d in (item["target"], item["distractor"])}
+    tile = {d: (draw.glyph if args.set == "letters" else draw.digit)(d, colour.get(d, "black")) for d in (item["target"], *item["distractors"])}
     img = Image.new("RGB", (512, 512), "white")
     symbols = geometry(item, symbol, second)
     if args.task not in GRID_TASKS:    # background digits first, the targets on top
@@ -443,12 +478,16 @@ def ask(i):
     if args.open:                      # the open question asks for the SHAPE ("What figure do the 8s form?" without the list of options is
         assert q.count(OPTIONS_SENTENCE) == 1 and q.count("What figure do the") == 1          # read as "which numeral")
         q = q.replace(OPTIONS_SENTENCE, "Answer with one word.").replace("What figure do the", "What shape do the")
+    if len(i["distractors"]) > 1:      # --kinds: every background digit is named: "Most of them are 5s, 8s and 4s and some are 2s";
+        d = "s, ".join(i["distractors"][:-1]) + "s and " + i["distractors"][-1]          # path: "small symbols, 2s, 5s, 8s and 4s"
+        q = q.replace("{t}s and {d}s", "{t}s, {d}s")
     return q.format(d=d, t=t)
 
 
 def file_name():
     return (("" if args.task == "figure" else args.task + "_") + f"{args.set}_{LAYOUT}" + (f"_shapes{len(args.figures)}" if args.figures else "")
-            + ("_open" if args.no_dead_ends else "") + ("_sides" if args.inout_sides else "") + (f"_{scheme}" if scheme else "")
+            + ("_open" if args.no_dead_ends else "") + ("_sides" if args.inout_sides else "") + (f"_kinds{args.kinds}" if args.kinds > 1 else "")
+            + (f"_{scheme}" if scheme else "")
             + ("_targets_only" if args.targets_only else "") + args.label)
 
 
@@ -484,7 +523,8 @@ if args.model == "export":
                     symbols_ = [[d, round(float(x), 1), round(float(y), 1)] for d, x, y in geometry(i, symbol)]
                     rows_.append({"id": f"{name_}_s{symbol}", "item": name_, "task": args.task, "split": args.split, "symbol_size": symbol,
                                   "image": f"images/{{variant}}/s{symbol}/{name_}.png", "question": ask(i) + DIRECT, "options": ANSWERS, "answer": i["figure"],
-                                  "target": i["target"], "distractor": i["distractor"], "set": args.set, "pair_kind": pair_kind(i), "layout": LAYOUT,
+                                  "target": i["target"], "distractor": i["distractor"], **({"distractors": i["distractors"]} if args.kinds > 1 else {}),
+                                  "set": args.set, "pair_kind": pair_kind(i), "layout": LAYOUT,
                                   "n_symbols": len(symbols_), "symbols": symbols_, "generator_seed": args.seed,
                                   **({"marks": [[t_, round(x_, 1), round(y_, 1)] for t_, x_, y_ in marks(i, symbol)], "grid": args.grid,
                                       "start_row": i["start_row"], "exit_rows": dict(zip(EXITS, i["exit_rows"])), "path_cells": i["path"],
@@ -560,6 +600,7 @@ for scheme in (args.schemes or [None]):
                     named = said(reply)
                     answer = named[-1] if named else None
                     f.write(json.dumps({"id": i["id"], "figure": i["figure"], "target": i["target"], "distractor": i["distractor"],
+                                        **({"distractors": i["distractors"]} if args.kinds > 1 else {}),
                                         **({"scores": kept[i["id"]]} if i["id"] in kept else {}), **({"asked": "shape"} if args.open else {}),
                                         "reply": reply, "answer": answer, "right": answer == i["figure"]}) + "\n")
         done = read(path)

@@ -8,6 +8,7 @@
 #   T_SCHEME   what "drawn" draws: default id9_basic for digits9, "pool0 pool1 pool2" (colours by role) for letters
 #   T_FIGURES  figure: the shapes (default square triangle diamond cross), e.g. "rectangle circle star heart pentagon hexagon"
 #   T_N        items per task (with T_FIGURES: 50 x the number of shapes is what the screening used)
+#   T_KINDS    kinds of background digit in a picture (default 1; 2, 3 or 4: embedded.py --kinds, README_kinds.md); digits9 only
 #   T_TAGS     trained vision adapters (tags under results/<T_FROM>/distil/), each tested on the black pictures
 #   T_FROM     the model folder the adapters were trained with (default: MODEL's)
 #   T_SPLIT    dev (seed 1, label _fd, default) or test (seed 0, label _ft)       T_DONE  a file written when everything has run
@@ -33,7 +34,7 @@ for task in ${T_TASKS:-figure count inout5 pathopen}; do
     inout5)   G="--task inout --grid 9 --inout_sides";;
     pathopen) G="--task path --grid 7 --no_dead_ends";;
   esac
-  G="$G --set $SET --n_items $N $S --symbols 48 --answer_only --max_new_tokens 24"
+  G="$G --set $SET --n_items $N $S --symbols 48 --answer_only --max_new_tokens 24 ${T_KINDS:+--kinds $T_KINDS}"
   for c in ${T_CONDS:-black}; do
     case $c in black) X="";; drawn) X="--schemes $CUE";; alone) X="--targets_only";; esac
     $PY embedded.py --model $MODEL $G $X

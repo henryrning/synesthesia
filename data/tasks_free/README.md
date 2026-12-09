@@ -15,6 +15,10 @@ tasks_free/letters/<task>/items.jsonl                    the same with letters
 tasks_free/letters/<task>/images/<version>/s48/          plain | cue_pool0 | alone
 tasks_free/figure_shapes/figure/items.jsonl              one item per further shape (6)
 tasks_free/figure_shapes/figure/images/<version>/s48/    plain | cue_id9_basic | alone
+tasks_free/examples_digits_kinds.png                     one item per task: its black picture with 1, 2, 3 and 4 kinds of background digit
+tasks_free/examples_digits_kinds3.png                    one item per task with three kinds of background digit (--kinds 3)
+tasks_free/digits_kinds3/<task>/items.jsonl              the items of digits/ with three kinds of background digit
+tasks_free/digits_kinds3/<task>/images/<version>/s48/    plain | cue_id9_basic | alone
 ```
 
 ![digits](examples_digits.png)
@@ -94,6 +98,18 @@ the "8" is as high as the block digits (0.76 of the 48-pixel tile). In the quest
 Letters have no mapping of their own yet. The drawn reference colours them by role (`colour_pool.py`): the targets get one colour
 and the background letters another from a pool of 18 colours, the ordered pair set by the item's number. `cue_pool0` is shown here;
 `pool1` and `pool2` (two more colourings of every item) come from the same command.
+
+## More than one kind of background digit (`embedded.py --kinds`)
+
+The same items with K kinds of background digit in place of one: the item's own background digit and K − 1 further digits of its
+class, in equal shares; the places of all digits, the targets and the answer do not change. The question names every background
+digit (`Most of them are 2s, 5s and 8s and some are 9s.`; this wording is a first proposal, see `README_kinds.md`), and `items.jsonl`
+has one more field, `distractors`. What is drawn, what was checked and the run that tests these pictures with K = 2, 3 and 4:
+`README_kinds.md` at the top of the repository.
+
+![digits, one to four kinds](examples_digits_kinds.png)
+
+![digits, three kinds](examples_digits_kinds3.png)
 
 ## Fields of `items.jsonl`
 
