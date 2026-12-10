@@ -6,4 +6,6 @@ export SBATCH_ACCOUNT=your_account                 # Slurm: account and default 
 export SBATCH_PARTITION=your_gpu_partition
 export SYN_PHOTOS=/path/to/mmbench_dev.parquet     # photographs for the keep term of align_train.py (a parquet file with an "image" column)
 export BINDING_REPO=/path/to/binding               # a clone of https://github.com/thisisadax/binding (coloured shapes for the keep term)
+# export SYN_FONTS=/path/to/fonts                 # only if the training fonts are not in the system's font folders (scene_lib.py FONT_FILES:
+#                                                  #   DejaVuSans-Bold.ttf, DejaVuSansMono-Bold.ttf, C059-Bold.otf, C059-Italic.otf, URWGothic-Book.otf)
 export SYN_SMOOTH=4                                # soft-edged digit strokes, the format of data/ (leave unset for the hard-edged format of benchmark/)

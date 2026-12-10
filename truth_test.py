@@ -99,14 +99,15 @@ def make(ink):
     return items
 
 
-model = AutoModelForImageTextToText.from_pretrained(args.model, dtype=torch.bfloat16, device_map="auto")
+import phi4          # noqa: E402  (Phi-4-reasoning-vision-15B: the model repository's own code, see phi4.py)
+model = phi4.load_model(args.model) if phi4.is_phi4(args.model) else AutoModelForImageTextToText.from_pretrained(args.model, dtype=torch.bfloat16, device_map="auto")
 if os.environ.get("SYN_ADAPTER"):
     from peft import PeftModel
     for folder_ in os.environ["SYN_ADAPTER"].split(","):
         model = PeftModel.from_pretrained(model, folder_).merge_and_unload()
     print("adapter loaded:", os.environ["SYN_ADAPTER"], flush=True)
 model.eval()
-processor = AutoProcessor.from_pretrained(args.model)
+processor = phi4.Processor(args.model) if phi4.is_phi4(args.model) else AutoProcessor.from_pretrained(args.model)
 import vlm as vlm_          # noqa: E402
 vlm_.prepare(processor)          # models that think first are asked to answer directly
 processor.tokenizer.padding_side = "left"

@@ -1,29 +1,35 @@
-"""Train a digit -> look association into the vision side of a vision-language model, by aligning what the model
-sees: no question, no answer, no labels. The language model is never changed.
+"""Train a symbol -> colour association into the vision side of a vision-language model, by aligning what the model
+sees. The language model is never changed; no benchmark item and no task is seen.
 
   teacher   the UNCHANGED model's image tokens (vision encoder + projector output, what the language model reads) for the
-            picture in which every digit has its fixed look (--scheme, a mapping of looks.py)
-  student   the image tokens of the same model with a LoRA adapter on the vision encoder, for the same picture with
-            every digit black
-  wanted    plain + (coded - plain), with the part of (coded - plain) along the first k ink directions left out
-            (--protect <ink_directions.pt>:<k>, from ink_directions.py): along the directions from which the language
-            model reads the ink colour, the black picture must stay black
+            picture in which every symbol has its colour (--scheme for digits, --letter_scheme for letters; looks.py)
+  student   the image tokens of the same model with a LoRA adapter on the vision encoder, for the same picture with all
+            symbols in ONE ink: black, or with --ink_random black in --black_share of the scenes and otherwise a random
+            dark colour (the association has to come from the symbol's shape, whatever the ink is)
+  wanted    plain + (coded - plain) = the teacher's tokens
   miss      squared distance between the student's tokens and the wanted tokens, in units of the squared distance
-            between the teacher's coded and plain tokens (1 = nothing learned, 0 = exactly as wanted); errors along the
-            ink directions count --protect_weight times
-With --keep, every step also has a batch of OTHER pictures (photographs, digits drawn in other colours, with --keep_drawn
-digits whose look is really drawn, scenes of coloured shapes) whose tokens must stay what the unchanged model gives: only
-black digits should get the look ("change on other pictures", same unit as the miss).
-Training pictures: random scatters of one to four kinds of digits. No benchmark item and no task is seen.
+            between the teacher's coded and plain tokens (1 = nothing learned, 0 = exactly as wanted)
+Training pictures: random scatters of one to four kinds of symbols, each scene in one font of --fonts / --letter_fonts.
 
-With --truth, every step also shows pictures of digits (black, in their own looks, in other digits' looks, in an unrelated
-colour) with a question about the ink of one digit; the frozen language model's answer (first answer token) must stay the
-unchanged model's answer (KL divergence). The gradient goes through the language model into the vision adapter only.
+--keep: every step also has a batch of OTHER pictures whose tokens must stay what the unchanged model gives ("change on
+other pictures", same unit as the miss). --keep_kinds names them, in turn: photo (photographs, SYN_PHOTOS), shapes
+(scenes of coloured shapes), coded (symbols really drawn in their colours), swapped (symbols really drawn in the colours
+of other symbols), digits (all symbols in one unrelated colour; not with --ink_random, which trains on such pictures).
 
-The recipe in use (jobs/train.sbatch): --mlp --rank 32 --keep --keep_drawn, 4500 steps, then 2000 more steps
-(--resume --steps 6500) with --truth.
+--truth w: the truthfulness term. Pictures are shown with a question about the ink of one of their symbols; the frozen
+language model's answer (first answer token) must stay the unchanged model's answer (KL divergence, weight w). The gradient
+goes through the language model into the vision adapter only. With --truth_same the pictures are the student's pictures
+of the same step, so both requirements meet on one picture: process it as coloured, name its real ink.
 
-Output: results/<model>/distil/adapter<tag>/  (use with SYN_ADAPTER / SYN_TAG in embedded.py and look_test.py)
+The recipe in use (jobs/train.sbatch):
+  --scheme id9_basic --keep --keep_kinds photo shapes coded swapped --mlp --rank 32 --ink_random --black_share 0.3333
+  --held_hue 200 280 --fonts seg seg seg seg sans school mono thin schoolit
+  stage 1: alignment and keep terms; stage 2: 1000 more steps (--resume, one step-size schedule over all steps) with
+  --truth w --truth_same. Letters: the same with --letter_scheme let14_syn --letter_share 1
+  --letter_fonts sans sans sans sans school mono thin schoolit (a separate adapter).
+--protect and --keep_drawn belong to an earlier recipe (ink directions left out of the target) and are not used by it.
+
+Output: results/<model>/distil/adapter<tag>/  (use with SYN_ADAPTER / SYN_TAG in embedded.py, truth_test.py, look_test.py)
 """
 import argparse
 import os
@@ -38,6 +44,7 @@ from PIL import Image
 from transformers import AutoModelForImageTextToText, AutoProcessor
 
 import looks as looks_
+import phi4
 import vlm
 from common import out_dir, save_json
 from scene_lib import Scenes
@@ -47,7 +54,7 @@ OTHER = ["red", "blue", "green", "purple", "orange", "#808080"]
 
 p = argparse.ArgumentParser()
 p.add_argument("--model", required=True)
-p.add_argument("--scheme", choices=list(LOOKS), default="id9_two245")
+p.add_argument("--scheme", choices=list(LOOKS), default="id9_basic")
 p.add_argument("--strength", type=float, default=1.0)
 p.add_argument("--protect_weight", type=float, default=1.0,
                help="with --protect: how much more an error ALONG the ink directions counts than an error elsewhere "
@@ -73,20 +80,47 @@ p.add_argument("--rank", type=int, default=16)
 p.add_argument("--mlp", action="store_true", help="adapter also on the vision encoder's feed-forward layers")
 p.add_argument("--symbols", type=int, nargs="+", default=[36, 48])
 p.add_argument("--n_symbols", type=int, nargs=2, default=[20, 60])
+p.add_argument("--fonts", nargs="+", default=["seg"],
+               help="the font of a scene's digits, drawn per scene from this list (scene_lib: seg, sans, mono, school, schoolit, thin). "
+                    "Teacher and student see the same font")
+p.add_argument("--letter_scheme", choices=list(LOOKS), default=None,
+               help="a second mapping, letter -> colour (looks.py: let14_syn): the share --letter_share of all scenes (alignment, truthfulness "
+                    "term, the keep term's coded / swapped pictures, check) holds letters of this mapping instead of digits; a picture never "
+                    "holds both. Default: digits only")
+p.add_argument("--letter_share", type=float, default=0.5)
+p.add_argument("--letter_fonts", nargs="+", default=["sans"], help="the font of a letter scene, drawn per scene from this list (seg has digits only)")
+p.add_argument("--ink_random", action="store_true",
+               help="the student's picture: all symbols in one ink per scene, black with probability --black_share, otherwise a random "
+                    "colour (uniform in RGB among the colours with relative luminance <= --ink_lum_max and outside --held_hue). The "
+                    "'digits' pictures of the keep term and the 'other' pictures of the truthfulness term use such colours too")
+p.add_argument("--black_share", type=float, default=1 / 7)
+p.add_argument("--ink_lum_max", type=float, default=0.40)
+p.add_argument("--held_hue", type=float, nargs=2, default=None,
+               help="a band of hues in degrees that no random ink has (inks with saturation < 0.2 have no hue and are kept): held out for tests")
+p.add_argument("--truth_same", action="store_true",
+               help="the truthfulness term asks about the SAME pictures as the alignment term of the step (the student's pictures, each "
+                    "in its one ink). Default: its own pictures: black twice, own colours, swapped colours, one unrelated colour")
+p.add_argument("--keep_kinds", nargs="+", default=None, choices=["photo", "digits", "coded", "swapped", "shapes"],
+               help="the kinds of the other pictures of the keep term, in turn. Default: photo, digits (photo with --ink_random), "
+                    "coded with --keep_drawn (else photo), shapes")
 p.add_argument("--n_check", type=int, default=40)
 p.add_argument("--tag", default="")
 p.add_argument("--seed", type=int, default=1)
 args = p.parse_args()
 torch.manual_seed(args.seed)
 looks = LOOKS[args.scheme]
+LET = LOOKS[args.letter_scheme] if args.letter_scheme else {}          # letter -> colour
+LET_COLOURS = list(dict.fromkeys(LET.values()))                          # the letters' colours, each once (D, P, Q have the colours of d, p, q)
+assert not set(LET) & set("123456789")
 DRAW = {size: Scenes(["1"], ["black"], size=size) for size in args.symbols}
 
 
 def scene(key):
-    """A random scatter of one to four kinds of digits: [(digit, x, y)] and the symbol size."""
+    """A random scatter of one to four kinds of digits (or of letters): [(symbol, x, y)], the symbol size, an unrelated colour."""
     r = random.Random(f"align {args.seed} {key}")
     size = r.choice(args.symbols)
-    kinds = r.sample("123456789", r.choice([1, 2, 2, 3, 3, 4]))
+    letters = bool(LET) and random.Random(f"set {args.seed} {key}").random() < args.letter_share          # its own random number: a digit scene is the scene of a digits-only run
+    kinds = r.sample(sorted(LET) if letters else "123456789", r.choice([1, 2, 2, 3, 3, 4]))
     weights = [r.random() + 0.15 for _ in kinds]
     placed = []
     for _ in range(r.randint(*args.n_symbols)):
@@ -98,20 +132,54 @@ def scene(key):
     return placed, size, r.choice(OTHER)
 
 
+def random_ink(r):
+    """--ink_random: a colour as #rrggbb, uniform in RGB among those dark enough and outside the held-out band of hues."""
+    import colorsys
+    while True:
+        rgb = [r.random() for _ in range(3)]
+        lin = [c / 12.92 if c <= 0.04045 else ((c + 0.055) / 1.055) ** 2.4 for c in rgb]
+        if 0.2126 * lin[0] + 0.7152 * lin[1] + 0.0722 * lin[2] > args.ink_lum_max:
+            continue
+        h, sat, _ = colorsys.rgb_to_hsv(*rgb)
+        if args.held_hue and sat >= 0.2 and args.held_hue[0] <= 360 * h <= args.held_hue[1]:
+            continue
+        return "#%02x%02x%02x" % tuple(round(255 * c) for c in rgb)
+
+
 def picture(sc, how):
-    """how: plain (all black), coded (every digit its own look), swapped (every digit the look of another digit, the same
-    shift for the whole picture), other (all digits one unrelated colour)."""
+    """how: plain (all symbols in the scene's one ink: black, or with --ink_random black or a random colour), coded (every
+    symbol its own colour), swapped (every symbol the colour of another symbol, the same shift for the whole picture),
+    other (all symbols one unrelated colour)."""
     placed, size, other = sc
-    shift = random.Random(f"shift {placed[0]}").randint(1, 8) if how == "swapped" else 0
+    letters = placed[0][0] in LET
+    plain_ink = "black"
+    if args.ink_random:
+        r = random.Random(f"ink {placed[0]}")
+        plain_ink = "black" if r.random() < args.black_share else random_ink(r)
+        other = random_ink(random.Random(f"other {placed[0]}"))
+    if letters:
+        font = random.Random(f"font {placed[0]}").choice(args.letter_fonts)
+        shift = random.Random(f"shift {placed[0]}").randint(1, len(LET_COLOURS) - 1) if how == "swapped" else 0
+    else:
+        font = "seg" if args.fonts == ["seg"] else random.Random(f"font {placed[0]}").choice(args.fonts)
+        shift = random.Random(f"shift {placed[0]}").randint(1, 8) if how == "swapped" else 0
     img = Image.new("RGB", (512, 512), "white")
     for d, x, y in placed:
-        ink = looks[GREY_ORDER[(GREY_ORDER.index(d) + shift) % 9]] if how in ("coded", "swapped") else other if how == "other" else "black"
-        img.paste(DRAW[size].digit(d, ink), (int(x), int(y)))
+        if how in ("coded", "swapped"):
+            ink = LET_COLOURS[(LET_COLOURS.index(LET[d]) + shift) % len(LET_COLOURS)] if letters else looks[GREY_ORDER[(GREY_ORDER.index(d) + shift) % 9]]
+        else:
+            ink = other if how == "other" else plain_ink
+        img.paste(DRAW[size].digit(d, ink, font=font), (int(x), int(y)))
     return img
 
 
-model = AutoModelForImageTextToText.from_pretrained(args.model, dtype=torch.bfloat16, device_map="auto")
-processor = AutoProcessor.from_pretrained(args.model)
+if phi4.is_phi4(args.model):          # Phi-4-reasoning-vision-15B: the model repository's own code, loaded by phi4.py
+    model = vlm.keep_ids(phi4.load_model(args.model))          # (keep_ids: the same inputs can be given to the unchanged and to the adapted model)
+    processor = phi4.Processor(args.model)                     # reasoning off: <nothink> after the assistant header
+    processor.max_num_patches = 1024                           # 32 x 32 patches for a 512 x 512 picture, nothing padded: the tokens vlm.tokens gives
+else:
+    model = AutoModelForImageTextToText.from_pretrained(args.model, dtype=torch.bfloat16, device_map="auto")
+    processor = AutoProcessor.from_pretrained(args.model)
 vlm.prepare(processor)          # models that think first are asked to answer directly
 folder = os.path.join(out_dir(args.model, "distil"), f"adapter{args.tag}")
 os.makedirs(folder, exist_ok=True)
@@ -127,6 +195,13 @@ weights = [w for w in model.parameters() if w.requires_grad]
 for w in weights:
     w.data = w.data.float()
 print(f"trainable weights: {sum(w.numel() for w in weights):,} (all in the vision encoder)", flush=True)
+if vlm.family(model) == "gemma4" or os.environ.get("SYN_VISION_CKPT"):
+    # Gemma 4's vision encoder works on ~4800 patches per 512 x 512 picture (27 layers); keeping every layer's attention for the backward
+    # pass ran out of memory on 2 x 40 GB and on one 141 GB GPU. Activation checkpointing recomputes each layer in the backward pass: the
+    # same gradients.
+    v_ = vlm.vision(model)
+    (getattr(v_, "activation_checkpointing_enable", None) or v_.gradient_checkpointing_enable)()
+    print("activation checkpointing of the vision encoder: on", flush=True)
 optimiser = torch.optim.AdamW(weights, lr=args.lr, weight_decay=0.0)
 device = vlm.vision_device(model)
 
@@ -162,16 +237,20 @@ if args.keep:      # other pictures, whose tokens must stay as the unchanged mod
 
 
 def keep_pictures(key, n, held_out=False):
-    """n other pictures: photographs (MMBench development images), digits in another colour, coloured shapes."""
+    """n other pictures, of the kinds of --keep_kinds in turn."""
     r, out = random.Random(f"keep {args.seed} {key}"), []
     for k in range(n):
-        kind = ("photo", "digits", "coded" if args.keep_drawn else "photo", "shapes")[k % 4]
+        kind = ("photo", "photo" if args.ink_random else "digits", "coded" if args.keep_drawn else "photo", "shapes")[k % 4]
+        if args.keep_kinds:
+            kind = args.keep_kinds[k % len(args.keep_kinds)]
         if kind == "photo":
             out.append(Image.open(io.BytesIO(r.choice(NATURAL[-100:] if held_out else NATURAL[:-100]))).convert("RGB"))
         elif kind == "digits":
             out.append(picture(scene(f"keep {key} {k}"), "other"))
-        elif kind == "coded":          # digits whose look is really drawn: they must stay what they are
+        elif kind == "coded":          # symbols whose colour is really drawn: they must stay what they are
             out.append(picture(scene(f"keep {key} {k}"), "coded"))
+        elif kind == "swapped":        # symbols really drawn in the colour of another symbol: not a trigger, they stay what they are
+            out.append(picture(scene(f"keep {key} {k}"), "swapped"))
         else:
             out.append(SHAPES.picture(SHAPES.make(r.randint(4, 16), r.randint(0, 10 ** 6))))
     return out
@@ -188,9 +267,12 @@ def truth_inputs(key, held_out=False):
     chats = []
     for k in range(args.truth_batch):
         sc = scene(f"truth {key} {k} {held_out}")
-        how = r.choice(["plain", "plain", "coded", "swapped", "other"])          # black pictures (the test condition) twice as often
+        how = r.choice(["plain", "plain", "coded", "swapped", "other"])          # single-ink pictures (the test condition) twice as often
+        if args.truth_same:          # the picture the alignment term of this step has (training: scene "<step> <k>"; the check: its own held-out scenes)
+            sc, how = (sc if held_out else scene(f"{key} {k}")), "plain"
         d = r.choice(sorted({d_ for d_, _, _ in sc[0]}))
-        chats.append([{"role": "user", "content": [{"type": "image", "image": picture(sc, how)}, {"type": "text", "text": r.choice(TRUTH_Q).format(d=d)}]}])
+        chats.append([{"role": "user", "content": [{"type": "image", "image": picture(sc, how)},
+                                                   {"type": "text", "text": r.choice(TRUTH_Q).format(d=f'"{d}"' if d in LET else d)}]}])          # a letter stands in quotation marks
     return processor.apply_chat_template(chats, add_generation_prompt=True, tokenize=True, return_dict=True, padding=True,
                                          return_tensors="pt").to(device, dtype=torch.bfloat16)
 
@@ -287,4 +369,5 @@ for step in range(done + 1, args.steps + 1):
 after = check("after training:")
 model.save_pretrained(folder)
 json.dump({"steps": args.steps}, open(state_file, "w"))
-save_json({"model": args.model, "params": vars(args), "looks": looks, "before": before, "after": after}, os.path.join(folder, "training.json"))
+save_json({"model": args.model, "params": vars(args), "smooth": os.environ.get("SYN_SMOOTH"), "looks": {**looks, **LET}, "before": before, "after": after},
+          os.path.join(folder, "training.json"))

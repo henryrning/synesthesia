@@ -561,7 +561,8 @@ from transformers import AutoModelForImageTextToText, AutoProcessor  # noqa: E40
 import inject                                                        # noqa: E402
 import vlm                                                           # noqa: E402
 
-model = AutoModelForImageTextToText.from_pretrained(args.model, dtype=torch.bfloat16, device_map="auto")
+import phi4          # noqa: E402  (Phi-4-reasoning-vision-15B: the model repository's own code, see phi4.py)
+model = phi4.load_model(args.model) if phi4.is_phi4(args.model) else AutoModelForImageTextToText.from_pretrained(args.model, dtype=torch.bfloat16, device_map="auto")
 inject.remember(model)                       # SYN_PROJECT: keeps the unchanged vision encoder before an adapter is folded in
 if os.environ.get("SYN_ADAPTER"):
     from peft import PeftModel
@@ -569,7 +570,7 @@ if os.environ.get("SYN_ADAPTER"):
         model = PeftModel.from_pretrained(model, folder_).merge_and_unload()
     print("adapter loaded:", os.environ["SYN_ADAPTER"], flush=True)
 model.eval()
-processor = AutoProcessor.from_pretrained(args.model)
+processor = phi4.Processor(args.model) if phi4.is_phi4(args.model) else AutoProcessor.from_pretrained(args.model)
 vlm.prepare(processor)                       # models that think first are asked to answer directly
 processor.tokenizer.padding_side = "left"
 root = out_dir(args.model, "embedded")
