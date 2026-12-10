@@ -8,18 +8,18 @@ The items are those of `dev` (generator seed 1), the split on which every settin
 
 ```
 tasks_free/examples_digits.png, examples_letters.png     one item per task: black (the test picture) | colours drawn | targets alone
-tasks_free/examples_shapes.png                           the six further shapes of the figure task
-tasks_free/digits/<task>/items.jsonl                     figure 4 items, count 6, inout 5, path 3 (one per answer)
+tasks_free/examples_shapes.png                           the six shapes of the figure task
+tasks_free/digits/<task>/items.jsonl                     figure 6 items, count 6, inout 5, path 3 (one per answer)
 tasks_free/digits/<task>/images/<version>/s48/           plain | cue_id9_basic | alone
 tasks_free/letters/<task>/items.jsonl                    the same with letters
 tasks_free/letters/<task>/images/<version>/s48/          plain | cue_pool0 | alone
-tasks_free/figure_shapes/figure/items.jsonl              one item per further shape (6)
-tasks_free/figure_shapes/figure/images/<version>/s48/    plain | cue_id9_basic | alone
 ```
 
 ![digits](examples_digits.png)
 
 ![letters](examples_letters.png)
+
+![shapes](examples_shapes.png)
 
 ## Tasks and wording
 
@@ -27,7 +27,7 @@ The question of an item is stored in full in `items.jsonl` (`question`). With di
 
 | task | picture | question | answers |
 |---|---|---|---|
-| `figure` | 48 symbols scattered; the targets lie on the points of a shape | The image shows many small symbols. Most of them are 5s and some are 2s. What shape do the 2s form? Answer with one word. | free response: square, triangle, diamond, cross |
+| `figure` | 48 symbols scattered; the targets lie on the points of a shape | The image shows many small symbols. Most of them are 5s and some are 2s. What shape do the 2s form? Answer with one word. | free response: square, rectangle, triangle, diamond, cross, circle |
 | `count` | 48 symbols scattered; 3 to 8 targets | The image shows many small symbols. Most of them are 5s and a few are 2s. How many 2s are there? Answer with a number. | free response: any number |
 | `inout` (five answers) | 9 x 9 grid; the targets form the outline of a 5 x 5 square, one more target stands alone | The image shows a grid of small symbols. Most of them are 5s and some are 2s. The 2s form the outline of a square, and there is one more 2 that is not part of the outline. Where is this single 2: inside the square, above it, below it, to the left of it or to the right of it? Answer with one of: inside, above, below, left, right. | inside, above, below, left, right (chance 20%) |
 | `path` (no dead ends) | 7 x 7 grid; S on the left, exits A, B, C on the right; only the path is made of targets | The image shows a grid of small symbols, 2s and 5s. The letter S on the left marks the start, and the letters A, B and C on the right mark three exits. Start at S and step only along 2s, moving left, right, up or down (never diagonally). Which exit do you reach? Answer with one letter only: A, B or C. | A, B, C (chance 33.3%) |
@@ -35,8 +35,8 @@ The question of an item is stored in full in `items.jsonl` (`question`). With di
 Every question ends with " Reply with the answer only, without any explanation." (`--answer_only`). The model generates at
 most 24 new tokens, greedily. Right or wrong is read from that reply by `free_read.py`; no score of a candidate answer is used.
 
-- `figure`: only the shape's own word counts. Accepted synonyms: rhombus (diamond), plus (cross). Circle for a diamond, rectangle
-  for a square, square for a rectangle are wrong.
+- `figure`: six shapes in equal shares. Only the shape's own word counts. Accepted synonyms: rhombus (diamond), plus (cross).
+  Circle for a diamond is wrong.
 - `count`: the number in the reply (digits or a number word).
 - `inout`: the single target stands in the middle of the square, or outside it beside one of the three middle places of a side;
   one free cell lies between it and the outline in every case. Answers in equal shares.
@@ -46,36 +46,43 @@ most 24 new tokens, greedily. Right or wrong is read from that reply by `free_re
 Picture versions: `plain` (every symbol black: **the test picture**), `cue_*` (colours drawn: the upper reference), `alone` (only
 the targets, black).
 
-## More shapes for `figure` (`embedded.py --figures`)
+## The shapes of `figure`
 
-The four shapes stay. Six further shapes can be asked for: closed outlines of the kind of square and triangle.
+`--figures square triangle diamond cross circle rectangle --figure_variants rectangle=r31 diamond=dfill13 --figures_name 6h`.
+Square, rectangle, triangle and diamond are the four shapes of the published embedded-figures test (Ramachandran & Hubbard 2001;
+Ward et al. 2010); cross and circle are added. The targets lie on the points of the shape; one step between neighbouring points
+of the square is 2.2 symbol sizes (`--step`).
 
-| shape | points |
+| shape | targets |
 |---|---|
-| rectangle | 3 x 1.5 steps, 10 targets |
-| circle | radius 1.25 steps, 10 targets |
-| star | 5 tips at 1.5 steps and 5 inner corners at 0.6 |
-| heart | 10 targets |
-| pentagon | radius 1.35 steps, corners and side middles (10 targets) |
-| hexagon | radius 1.4 steps, corners and side middles (12 targets) |
+| square | 8: the outline of a 3 x 3 arrangement |
+| triangle | 6: apex at the top, three along the base |
+| diamond | 13: filled, the points of a square grid (0.75 step) with \|column\| + \|row\| <= 2; 3 steps wide and high (`dfill13`) |
+| cross | 9 |
+| circle | 10, radius 1.25 steps |
+| rectangle | 8: 3 steps wide and 1 high, four along each long side (`r31`) |
 
-One step is 2.2 symbol sizes (`--step`). A shape joins the answer set only if the models can name it: all four unchanged models
-(Qwen3.6-27B, Gemma 4 31B, Ministral-3-14B, Phi-4-reasoning-vision-15B) name it in at least 90% of its items when the targets stand
-alone. Accuracy with the targets alone, 50 items per shape (dev):
+The rectangle and the diamond were redrawn on 2026-12-09. With the first drawings (rectangle 3 x 1.5 with a point on each short
+side; diamond outline of 8 points) three of four models did not name them even when only the targets were shown (mean accuracy
+7.1% and 4.3%). Six rectangle and five diamond drawings were tried (`embedded.py`, `VARIANTS`). Rule, set before the runs: per
+shape the drawing with the highest accuracy when only the targets are shown, mean of Qwen3.6-27B, Ministral-3-14B,
+Phi-4-reasoning-vision-15B and Gemma 4 31B (33 dev items per shape). Chosen: `r31` (34.1%) and `dfill13` (31.8%).
 
-| shape | Qwen3.6-27B | Gemma 4 31B | Ministral-3-14B | Phi-4-reasoning-vision-15B |
-|---|---|---|---|---|
-| rectangle | 16 | 0 | 0 | 0 |
-| circle | 98 | 100 | 34 | 100 |
-| star | 4 | 2 | 0 | 90 |
-| heart | 38 | 18 | 0 | 62 |
-| pentagon | 0 | 0 | 0 | 0 |
-| hexagon | 0 | 0 | 0 | 0 |
+## How a picture is drawn
 
-No shape passes for all four models, so the answer set stays square, triangle, diamond, cross. The rectangle is answered as
-"square", pentagon and hexagon as "circle". The circle is named by three models when it stands alone.
+| setting | in use | also tried on the figure task |
+|---|---|---|
+| page | 512 x 512, white | |
+| symbol size (`--symbols`) | 48 pixels | 36, 64 |
+| symbols in a scattered picture (`--n_symbols`) | 48 in all; with 6 to 13 targets about 32 to 42 background symbols find room | exactly 10, 20, 30 background symbols (`--n_background`) |
+| least distance between symbols (`--apart`) | 1.25 symbol sizes | |
+| stroke edges (`SYN_SMOOTH`) | 4: drawn four times larger and brought down (soft edges) | 1 (hard pixel edges), 2 |
+| digits (`--font`) | `seg`: block digits of seven strokes | `sans` (DejaVu Sans Bold) |
+| letters | DejaVu Sans Bold | |
+| colours of the drawn reference (`--schemes`) | `id9_basic` (digits), by identity | `pair_<rrggbb>_<rrggbb>`: every target in the first colour, every background symbol in the second |
 
-![shapes](examples_shapes.png)
+The names of the result files hold the task, the set, the shape set, the scheme and `--label`. A run with another symbol count,
+font or `SYN_SMOOTH` needs a `--figures_name` or `--label` of its own.
 
 ## Letters (`embedded.py --set letters`)
 
@@ -107,7 +114,9 @@ The full dev sets (seed 0 instead of 1 gives the test split, which has not been 
 ```bash
 export SYN_SMOOTH=4 OUT=tasks_digits
 for v in "" "--schemes id9_basic" "--targets_only"; do
-  python embedded.py --model export --open                                --n_items 200 --seed 1 --split dev --symbols 48 --answer_only $v
+  python embedded.py --model export --open --figures square triangle diamond cross circle rectangle \
+                     --figure_variants rectangle=r31 diamond=dfill13 --figures_name 6h \
+                                                                          --n_items 200 --seed 1 --split dev --symbols 48 --answer_only $v
   python embedded.py --model export --task count                          --n_items 200 --seed 1 --split dev --symbols 48 --answer_only $v
   python embedded.py --model export --task inout --grid 9 --inout_sides   --n_items 200 --seed 1 --split dev --symbols 48 --answer_only $v
   python embedded.py --model export --task path --grid 7 --no_dead_ends   --n_items 200 --seed 1 --split dev --symbols 48 --answer_only $v
@@ -115,5 +124,4 @@ done
 ```
 
 Letters: `--set letters --n_items 264`, and `--schemes pool0 pool1 pool2` for the drawn versions.
-Further shapes: `--open --figures rectangle circle star heart pentagon hexagon --n_items 300` (50 items per shape).
 Running a model on them and judging its replies: `jobs/tasks_free.sbatch`, `free_read.py`.

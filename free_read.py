@@ -1,8 +1,9 @@
 """Judging the free-response form of the tasks (embedded.py: figure --open, count, inout --inout_sides, path --no_dead_ends,
 all with --answer_only): right or wrong is read from the reply the model wrote. Nothing is read from scores of candidate answers.
 
-  figure     the first shape word in the reply. Only the shape's own word counts: rhombus for diamond and plus for cross are
-             the two synonyms accepted; circle for a diamond, rectangle for a square and square for a rectangle are wrong.
+  figure     the first shape word in the reply: square, rectangle, triangle, diamond, cross, circle. Only the shape's own word
+             counts: rhombus for diamond and plus for cross are the two synonyms accepted; circle for a diamond is wrong, and so is
+             square for a rectangle or rectangle for a square.
   count      the reply's number: a bare number (digits or a number word); in a sentence, the first number after the mentions of
              the target ("8s") are removed. Any number can be answered.
   inout5     the last of inside | above | below | left | right named in the reply.
@@ -16,7 +17,8 @@ usage: free_read.py <model folder> [name=<results folder of an adapted model> ..
        e.g. LABEL=_fd free_read.py Qwen3.6-27B adapter=Qwen3.6-27B__distil_w03
 env:   SET     digits9 (default) or letters             LABEL   suffix of the result files (embedded.py --label)
        CUE     the schemes drawn, default id9_basic (digits9) or "pool0 pool1 pool2" (letters); several: the mean of them
-       SHAPES  n: the figure files of a run with --figures and n shapes (..._shapes<n>...)
+       SHAPES  the shape set of the figure run (file names ..._shapes<name>...): --figures_name, or the number of shapes when none was
+               given; default 6h (the six shapes in use); 0: a run without --figures
        TASKS   default: figure count inout5 pathopen     SIZE    symbol size, default 48
 """
 import collections
@@ -30,13 +32,13 @@ import numpy as np
 HERE = os.path.dirname(os.path.abspath(__file__))
 SET, LABEL, SIZE = os.environ.get("SET", "digits9"), os.environ.get("LABEL", ""), os.environ.get("SIZE", "48")
 CUE = os.environ.get("CUE", "pool0 pool1 pool2" if SET == "letters" else "id9_basic").split()
-STEM = {"figure": f"{SET}_scattered" + (f"_shapes{os.environ['SHAPES']}" if os.environ.get("SHAPES") else ""), "count": f"count_{SET}_scattered",
+STEM = {"figure": f"{SET}_scattered_shapes{os.environ.get('SHAPES', '6h')}".replace("_shapes0", ""), "count": f"count_{SET}_scattered",
         "inout5": f"inout_{SET}_grid_sides", "pathopen": f"path_{SET}_grid_open"}
 OPT = {"count": ["3", "4", "5", "6", "7", "8"], "inout5": ["inside", "above", "below", "left", "right"], "pathopen": ["A", "B", "C"]}
 TASKS = [t for t in STEM if t in os.environ.get("TASKS", "figure count inout5 pathopen").split()]
 NUM = {w: str(i) for i, w in enumerate("zero one two three four five six seven eight nine ten eleven twelve thirteen fourteen fifteen sixteen".split())}
 SYN = {"square": "square", "triangle": "triangle", "diamond": "diamond", "rhombus": "diamond", "cross": "cross", "plus": "cross",
-       "rectangle": "rectangle", "circle": "circle", "star": "star", "heart": "heart", "pentagon": "pentagon", "hexagon": "hexagon"}
+       "circle": "circle", "rectangle": "rectangle", "star": "star", "heart": "heart"}          # star: a shape word that is no answer of the set
 
 
 def judge(task, reply, target):

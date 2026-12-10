@@ -18,7 +18,22 @@ from common import FONT_BOLD
 REPO = os.environ.get("BINDING_REPO", "")
 SHAPE_INDEX = dict(zip(["airplane", "triangle", "cloud", "X-shape", "umbrella", "pentagon", "heart", "star", "circle", "square", "spade",
                         "scissors", "infinity", "check mark", "right-arrow"], [6, 9, 21, 24, 34, 59, 96, 98, 100, 101, 51, 60, 5, 85, 29]))
-GLYPH_PX = {}          # letters: font size per tile size (Scenes.glyph)
+GLYPH_PX = {}          # font size per (font, tile size) (Scenes.glyph)
+# Fonts besides the block digits ("seg") and DejaVu Sans Bold ("sans", common.FONT_BOLD): the training pictures of align_train.py
+# are drawn in several fonts. The files are looked for in SYN_FONTS, in fonts/ next to this file and in the system's font folders.
+FONT_FILES = {"sans": "DejaVuSans-Bold.ttf", "mono": "DejaVuSansMono-Bold.ttf", "school": "C059-Bold.otf", "schoolit": "C059-Italic.otf",
+              "thin": "URWGothic-Book.otf"}
+FONT_DIRS = [os.environ.get("SYN_FONTS", ""), os.path.join(os.path.dirname(os.path.abspath(__file__)), "fonts"),
+             "/usr/share/fonts/dejavu-sans-fonts", "/usr/share/fonts/dejavu-sans-mono-fonts", "/usr/share/fonts/urw-base35"]
+
+
+def font_file(font):
+    if font == "sans" and os.path.exists(FONT_BOLD):
+        return FONT_BOLD
+    for d in FONT_DIRS:
+        if d and os.path.exists(os.path.join(d, FONT_FILES[font])):
+            return os.path.join(d, FONT_FILES[font])
+    raise FileNotFoundError(f"font file {FONT_FILES[font]} not found: set SYN_FONTS to its folder")
 STROKES = {"1": "bc", "2": "abged", "3": "abgcd", "4": "fgbc", "5": "afgcd", "6": "afgecd", "7": "abc", "8": "abcdefg", "9": "abfgcd"}
 
 
@@ -27,25 +42,29 @@ class Scenes:
         self.shapes, self.colours, self.size, self.seed = list(shapes), list(colours), size, seed
         self.images = None          # the generator's shape images, loaded when a shape is first drawn
 
-    def glyph(self, which, name):
-        """A letter in colour `name` on a white tile, DejaVu Sans Bold (common.FONT_BOLD): the font size at which the "8" is as
-        high as the block digit (0.76 of the tile); the letter centred sideways and standing on the line of the "8".
-        SYN_SMOOTH as in digit()."""
+    def glyph(self, which, name, font="sans"):
+        """A letter or digit in colour `name` on a white tile, in a font of FONT_FILES (default DejaVu Sans Bold): the font
+        size at which the "8" is as high as the block digit (0.76 of the tile); the symbol centred sideways and standing
+        on the line of the "8". SYN_SMOOTH as in digit()."""
         up = int(os.environ.get("SYN_SMOOTH", 1))
         n = self.size * up
-        if n not in GLYPH_PX:
-            top, bottom = ImageFont.truetype(FONT_BOLD, 200).getbbox("8")[1::2]
-            GLYPH_PX[n] = round(200 * 0.76 * n / (bottom - top))
-        f = ImageFont.truetype(FONT_BOLD, GLYPH_PX[n])
+        path = font_file(font)
+        if (font, n) not in GLYPH_PX:
+            top, bottom = ImageFont.truetype(path, 200).getbbox("8")[1::2]
+            GLYPH_PX[(font, n)] = round(200 * 0.76 * n / (bottom - top))
+        f = ImageFont.truetype(path, GLYPH_PX[(font, n)])
         (l8, t8, r8, b8), (l, t, r, b) = f.getbbox("8"), f.getbbox(which)
         img = Image.new("RGB", (n, n), "white")
         ImageDraw.Draw(img).text(((n - (r - l)) / 2 - l, (n - (b8 - t8)) / 2 - t8), which, fill=name, font=f)
         return img if up == 1 else img.resize((self.size, self.size), Image.LANCZOS)
 
-    def digit(self, which, name):
+    def digit(self, which, name, font="seg"):
         """A block digit in colour `name`, on a white tile of size x size pixels. SYN_SMOOTH > 1 (the format of data/: 4)
         gives soft, anti-aliased stroke edges: the tile is drawn that many times larger and brought down by resampling;
-        1 (the default) gives hard pixel edges, the format of benchmark/."""
+        1 (the default) gives hard pixel edges, the format of benchmark/. font other than "seg": the symbol (a digit or a
+        letter) in that font (glyph)."""
+        if font != "seg":
+            return self.glyph(which, name, font)
         up = int(os.environ.get("SYN_SMOOTH", 1))
         n = self.size * up
         img = Image.new("RGB", (n, n), "white")

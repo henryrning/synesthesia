@@ -23,13 +23,15 @@ shares of items with (pattern target, background-class background), the reverse,
 
 The form in use since 2026-12-08 (data/tasks_free/, jobs/tasks_free.sbatch): four tasks, each answer read from the reply that
 the model writes (free_read.py); nothing is read from scores of candidate answers.
-  figure --open            free response: "What shape do the 2s form? Answer with one word." Only the shape's own word counts.
+  figure --open --figures square triangle diamond cross circle rectangle --figure_variants rectangle=r31 diamond=dfill13 --figures_name 6h
+                           free response: "What shape do the 2s form? Answer with one word." Six shapes in equal shares: the four of
+                           the published embedded-figures test (square, rectangle, triangle, diamond) and cross, circle; only the
+                           shape's own word counts. The rectangle and the diamond in the drawings chosen on 2026-12-09 (VARIANTS).
   count                    free response: any number can be answered.
   inout --inout_sides      five answers: the single target is inside the square, or above, below, left or right of it      chance 20%
   path --no_dead_ends      only the path itself is made of targets (no dead-end pieces at the other two exits)           chance 33.3%
   --answer_only            every question ends with "Reply with the answer only, without any explanation."
-  --figures A B ...        figure: the shapes of the items (default: square triangle diamond cross). Further shapes that can be
-                           asked for: rectangle circle star heart pentagon hexagon (POINTS).
+  --figures A B ...        figure: the shapes of the items (keys of POINTS). Without it the four shapes of the earlier formats.
   --set letters            the symbols are letters instead of digits: pairs of similar letters (--letter_pairs; both orders of
                            each pair, the ordered pairs in turn, four items each round), drawn in DejaVu Sans Bold. In the
                            question a letter stands in quotation marks ('Most of them are "d"s and some are "b"s'). Letters have
@@ -40,7 +42,24 @@ Picture versions of the same item:
   --schemes NAME   the digit -> look mapping NAME of looks.py drawn into the picture (what a code could give at best);
                    pool<r>: colours by ROLE - the targets one colour, the background another, the pair of colours set by the
                    item's number (colour_pool.py). Used for letters, and to screen colours for a digit mapping
+                   pair_<rrggbb>_<rrggbb>: colours by role with ONE fixed pair - every target in the first colour, every
+                   background symbol in the second (pair_ff0000_008000: red among green; pair_000000_dcdcdc: black among
+                   light grey). Used to find out what separates the targets for a model: hue, or lightness
   --targets_only   only the target digits (what the model can do when nothing is in the way)
+
+How a picture is drawn (512 x 512, white page). The values in use are the defaults unless noted:
+  --symbols 48         size of a symbol in pixels (tried for the figure task: 36, 48, 64)
+  --n_symbols 48       figure, odd, count: symbols in the picture (figure: 6 to 13 targets, the rest background; about 32 to 42
+                       background symbols find room)
+  --n_background N     figure: exactly N background symbols instead (tried: 10, 20, 30)
+  --apart 1.25         least distance between two symbols, in symbol sizes
+  --step 2.2           figure: distance between neighbouring points of the shape, in symbol sizes
+  --font seg           digits: seg = block digits of seven strokes; sans, mono, school, schoolit, thin = a font of
+                       scene_lib.FONT_FILES. Letters are always drawn in DejaVu Sans Bold (sans)
+  SYN_SMOOTH=4         (environment) soft, anti-aliased stroke edges; 1 = hard pixel edges (tried: 1, 2, 4)
+  --figure_variants    figure: another drawing of a shape (VARIANTS)
+The names of the result files hold the task, the set, the shape set, the scheme and --label only: a run with another
+symbol count, font or SYN_SMOOTH needs a --figures_name or --label of its own.
 
 Scoring: figure, odd, count, shift: the reply is generated and the last answer word in it counts. path, inout: forced choice
 (--choice): the option whose first token is the most likely first token of the reply; the scores of the options are saved so
@@ -52,7 +71,7 @@ with SYN_INJECT or SYN_PROJECT see inject.py.
 
 Output: results/<model>/embedded/<name>_s<symbol>.jsonl and embedded_<name>.json
         name = [<task>_]<set>_<scattered|grid>[_shapes<n>][_open][_sides][_<scheme>][_targets_only]<label>
-               (_shapes<n>: --figures with n shapes; _open: path --no_dead_ends; _sides: inout --inout_sides)
+               (_shapes<n>: --figures with n shapes, or _shapes<--figures_name>; _open: path --no_dead_ends; _sides: inout --inout_sides)
 """
 import argparse
 import itertools
@@ -73,23 +92,41 @@ POINTS = {"triangle": [(0, 0), (-0.5, 1), (0.5, 1), (-1, 2), (0, 2), (1, 2)],   
           "square": [(-1, 0), (0, 0), (1, 0), (-1, 1), (1, 1), (-1, 2), (0, 2), (1, 2)],
           "diamond": [(0, 0), (-0.5, 0.5), (0.5, 0.5), (-1, 1), (1, 1), (-0.5, 1.5), (0.5, 1.5), (0, 2)],
           "cross": [(0, 0), (0, 1), (0, 2), (-1, 1), (1, 1), (0, 0.5), (0, 1.5), (-0.5, 1), (0.5, 1)]}
-# More shapes for the figure task (--figures), closed outlines of the kind of square and triangle, in units of --step:
-# rectangle 3 x 1.5 (10 points) | circle, radius 1.25, 10 points | star, 5 tips at 1.5 and 5 inner corners at 0.6 |
-# heart (10 points) | pentagon, radius 1.35, corners + side middles | hexagon, radius 1.4, corners + side middles.
-# Least distance between two points: 0.70 step (cross: 0.5).
+# Three more shapes for the figure task (--figures), in units of --step: circle, radius 1.25, 10 points | rectangle, 3 wide and
+# 1.5 high, 10 points (four along each long side, one in the middle of each short side) | heart (10 points). Least distance
+# between two points: 0.70 step (cross: 0.5). The rectangle is one of the four shapes of the published embedded-figures test
+# (square, rectangle, triangle, diamond: Ramachandran & Hubbard 2001; Ward et al. 2010).
 def _ring(n, radius, turn=-90.0):
     return [(radius * float(np.cos(np.radians(turn + 360.0 * k / n))), radius * float(np.sin(np.radians(turn + 360.0 * k / n)))) for k in range(n)]
 
 
-def _polygon(n, radius):
-    c = _ring(n, radius)
-    return c + [((c[k][0] + c[(k + 1) % n][0]) / 2, (c[k][1] + c[(k + 1) % n][1]) / 2) for k in range(n)]
+POINTS.update({"circle": _ring(10, 1.25), "rectangle": [(x, y) for y in (0, 1.5) for x in range(4)] + [(0, 0.75), (3, 0.75)],
+               "heart": [(0, 2.2), (-0.6, 1.6), (0.6, 1.6), (-1.15, 0.95), (1.15, 0.95), (-1.3, 0.25), (1.3, 0.25), (-0.7, -0.2), (0.7, -0.2), (0, 0.3)]})
 
 
-POINTS.update({"rectangle": [(x, y) for y in (0, 1.5) for x in range(4)] + [(0, 0.75), (3, 0.75)], "circle": _ring(10, 1.25),
-               "star": _ring(5, 1.5) + _ring(5, 0.6, -90.0 + 36.0),
-               "heart": [(0, 2.2), (-0.6, 1.6), (0.6, 1.6), (-1.15, 0.95), (1.15, 0.95), (-1.3, 0.25), (1.3, 0.25), (-0.7, -0.2), (0.7, -0.2), (0, 0.3)],
-               "pentagon": _polygon(5, 1.35), "hexagon": _polygon(6, 1.4)})
+
+# Other drawings of the rectangle and the diamond (--figure_variants <shape>=<drawing>; the drawings of POINTS stay the default). With the
+# drawings above three of four models never named the two shapes even when ONLY the targets were shown (mean accuracy rectangle 7.1%, diamond 4.3%).
+#   rectangle  outline: r31 3 x 1, 8 points | r41 4 x 1, 10 | r4075 4 x 0.75, 10 | r415 4 x 1.5, 12 (a point on each short side)
+#              filled:  r415f 4 x 1.5, 15 points | r315f 3 x 1.5, 12
+#   diamond    outline: d12 3 x 3, 12 points | dtall8 2 x 3, 8 | dtall12 2.4 x 3.6, 12
+#              filled:  dfill13 3 x 3, the 13 points of a square grid (0.75 step) with |column| + |row| <= 2 | dfill9 2.4 x 2.4, rows of 1 2 3 2 1
+# Rule (set before the runs): per shape the drawing with the highest accuracy when only the targets are shown, mean of the four models.
+# Data: digits, 33 dev items per shape, generated replies, Qwen3.6-27B / Ministral-3-14B / Phi-4-reasoning-vision-15B / Gemma 4 31B (2026-12-09):
+#   rectangle  r31 34.1 (6 / 33 / 0 / 97) | r4075 31.1 | r41 30.3 | r415f 25.0 | r415 22.7 | r315f 11.4       -> r31
+#   diamond    dfill13 31.8 (6 / 15 / 6 / 100) | dfill9 25.8 | dtall12 22.0 | dtall8 15.9 | d12 10.6            -> dfill13
+def _diamond(w, h, between):
+    c = [(0.0, 0.0), (w / 2, h / 2), (0.0, float(h)), (-w / 2, h / 2)]
+    return [(c[k][0] + (c[(k + 1) % 4][0] - c[k][0]) * j / (between + 1), c[k][1] + (c[(k + 1) % 4][1] - c[k][1]) * j / (between + 1)) for k in range(4) for j in range(between + 1)]
+
+
+VARIANTS = {"rectangle": {"r31": [(x, y) for y in (0, 1) for x in range(4)], "r41": [(x, y) for y in (0, 1) for x in range(5)],
+                          "r4075": [(x, y) for y in (0, 0.75) for x in range(5)],
+                          "r415": [(x, y) for y in (0, 1.5) for x in range(5)] + [(0, 0.75), (4, 0.75)],
+                          "r415f": [(x, y) for y in (0, 0.75, 1.5) for x in range(5)], "r315f": [(x, y) for y in (0, 0.75, 1.5) for x in range(4)]},
+            "diamond": {"d12": _diamond(3, 3, 2), "dtall8": _diamond(2, 3, 1), "dtall12": _diamond(2.4, 3.6, 2),
+                        "dfill13": [(0.75 * i, 0.75 * j) for i in range(-2, 3) for j in range(-2, 3) if abs(i) + abs(j) <= 2],
+                        "dfill9": [(0.6 * i, 0.6 * j) for i in range(-2, 3) for j in range(-2, 3) if abs(i) + abs(j) <= 2 and (i + j) % 2 == 0]}}
 QUADRANTS = ["top-left", "top-right", "bottom-left", "bottom-right"]
 COUNTS = ["3", "4", "5", "6", "7", "8"]
 EXITS = ["A", "B", "C"]
@@ -127,7 +164,11 @@ p.add_argument("--set", choices=["digits9", "letters"], default="digits9", help=
 p.add_argument("--letter_pairs", nargs="+", default=["b/d", "p/q", "b/p", "d/q", "n/u", "M/W", "E/F", "O/Q", "P/R", "I/T", "D/O"],
                help="--set letters: the pairs, each used in both orders. Default: the same strokes in another arrangement (b/d p/q b/p d/q "
                     "n/u M/W) and one stroke more (E/F O/Q P/R I/T D/O). C/G is left out: C is an exit letter of the path task")
-p.add_argument("--figures", nargs="+", default=None, help="figure: the shapes of the items (keys of POINTS); default square triangle diamond cross")
+p.add_argument("--figures", nargs="+", default=None, help="figure: the shapes of the items (keys of POINTS); default square triangle diamond cross (the earlier formats)")
+p.add_argument("--figure_variants", nargs="+", default=[], metavar="SHAPE=DRAWING",
+               help="figure, with --figures: another drawing of a shape (VARIANTS), e.g. rectangle=r31 diamond=dfill13; the shape's name and "
+                    "answer stay. Needs --figures_name")
+p.add_argument("--figures_name", default=None, help="figure: a name for the shape set, used in the names of the result files in place of the number of shapes")
 p.add_argument("--open", action="store_true", help="figure: free response ('What shape do the 2s form? Answer with one word.')")
 p.add_argument("--inout_sides", action="store_true", help="inout: five answers (inside, above, below, left, right)")
 p.add_argument("--no_dead_ends", action="store_true", help="path: no dead-end pieces at the other two exits")
@@ -141,6 +182,9 @@ p.add_argument("--direct", action="store_true",
                     "already asks for one letter only). For models that otherwise reason at length and run out of tokens "
                     "before they answer (Qwen3.8 with thinking switched off)")
 p.add_argument("--n_symbols", type=int, default=48, help="figure, odd, count: digits in the picture")
+p.add_argument("--n_background", type=int, default=None,
+               help="figure: exactly this many background digits (the picture then holds the shape's targets + this many); default: --n_symbols in all")
+p.add_argument("--font", default="seg", help="digits: seg (block digits of seven strokes) or a font of scene_lib.FONT_FILES (sans, mono, school, schoolit, thin)")
 p.add_argument("--apart", type=float, default=1.25, help="figure, odd, count: least distance between digits, in symbol sizes")
 p.add_argument("--step", type=float, default=2.2, help="figure: distance between neighbouring points of the figure, in symbol sizes")
 p.add_argument("--grid", type=int, default=None, help="path, shift, inout: the grid is --grid x --grid digits (default: path 7, shift and inout 9)")
@@ -152,6 +196,10 @@ p.add_argument("--batch_size", type=int, default=8)
 p.add_argument("--seed", type=int, default=0)
 args = p.parse_args()
 assert not args.figures or (args.task == "figure" and all(f in POINTS for f in args.figures)), "--figures: figure task, shapes of POINTS"
+assert not args.figure_variants or (args.figures and args.figures_name), "--figure_variants: with --figures and a --figures_name"
+assert args.n_background is None or args.task == "figure", "--n_background: figure task"
+for v_ in args.figure_variants:
+    POINTS[v_.split("=")[0]] = VARIANTS[v_.split("=")[0]][v_.split("=")[1]]
 assert not args.open or (args.task == "figure" and not args.choice), "--open: figure without --choice"
 assert not args.inout_sides or args.task == "inout"
 assert not args.no_dead_ends or args.task == "path"
@@ -345,9 +393,11 @@ def pair_kind(i):
 
 # ------------------------------------------------------------------------------------------------------------- pictures
 def fill(placed, symbol, rng):
-    """Adds digits at random places, not nearer than --apart symbol sizes to anything, until --n_symbols are placed."""
+    """Adds digits at random places, not nearer than --apart symbol sizes to anything, until --n_symbols are placed
+    (--n_background: until that many are added to the ones given)."""
     tries, apart = 0, args.apart * symbol
-    while len(placed) < args.n_symbols and tries < 20000:
+    total = args.n_symbols if args.n_background is None else len(placed) + args.n_background
+    while len(placed) < total and tries < 20000:
         tries += 1
         q = rng.uniform(0, 512 - symbol, 2)
         if all(np.hypot(q[0] - x, q[1] - y) >= apart for x, y in placed):
@@ -414,10 +464,13 @@ scheme = None          # set in the loops below
 def picture(item, symbol, second=False):
     if scheme and scheme.startswith("pool"):          # colours by role: the pair of colours is set by the item's number
         colour = dict(zip((item["target"], item["distractor"]), colour_pool.pair(item["id"], int(scheme[4:]))))
+    elif scheme and scheme.startswith("pair_"):       # colours by role, one fixed pair: pair_<target rrggbb>_<background rrggbb>
+        colour = dict(zip((item["target"], item["distractor"]), ("#" + c for c in scheme.split("_")[1:3])))
     else:
         colour = looks.LOOKS[scheme] if scheme else {}
     draw = Scenes(["1"], ["black"], size=symbol)
-    tile = {d: (draw.glyph if args.set == "letters" else draw.digit)(d, colour.get(d, "black")) for d in (item["target"], item["distractor"])}
+    tile = {d: draw.glyph(d, colour.get(d, "black")) if args.set == "letters" else draw.digit(d, colour.get(d, "black"), args.font)
+            for d in (item["target"], item["distractor"])}
     img = Image.new("RGB", (512, 512), "white")
     symbols = geometry(item, symbol, second)
     if args.task not in GRID_TASKS:    # background digits first, the targets on top
@@ -447,7 +500,7 @@ def ask(i):
 
 
 def file_name():
-    return (("" if args.task == "figure" else args.task + "_") + f"{args.set}_{LAYOUT}" + (f"_shapes{len(args.figures)}" if args.figures else "")
+    return (("" if args.task == "figure" else args.task + "_") + f"{args.set}_{LAYOUT}" + (f"_shapes{args.figures_name or len(args.figures)}" if args.figures else "")
             + ("_open" if args.no_dead_ends else "") + ("_sides" if args.inout_sides else "") + (f"_{scheme}" if scheme else "")
             + ("_targets_only" if args.targets_only else "") + args.label)
 

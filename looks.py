@@ -21,6 +21,13 @@ LOOKS = {
     # purple, pink; background class red, brown, orange, yellow, grey. Each has a contrast of at least 3.8 : 1 against white
     # (yellow 2.7); the split into classes is the one with the largest smallest CIELAB distance between the classes
     "id9_basic": dict(zip(GREY_ORDER, ["#0050e0", "#008a00", "#8000a0", "#e6007e", "#d60000", "#8b4513", "#d95f02", "#b89b00", "#767676"])),
+    # letters: 14 letters, one colour each, from the colour matches of 6588 synesthetes (Witthoft, Winawer & Eagleman 2015, PLoS ONE;
+    # data: Zenodo 10.5281/zenodo.14285). Every match goes to the nearest (CIELAB) of the 18 colours of colour_pool.py, white or
+    # black; the assignment is the one with the largest sum of shares in which no colour is used twice and the two letters of
+    # every test pair (embedded.py --set letters) are at least 60 apart in CIELAB. D, P, Q have the colours of d, p, q.
+    "let14_syn": {"b": "#0050e0", "d": "#8b4513", "p": "#008a00", "q": "#8000a0", "O": "#2e9be6", "R": "#d60000", "n": "#d95f02", "u": "#a0a0a0",
+                  "M": "#e6007e", "W": "#767676", "E": "#45a000", "F": "#8c6fe6", "I": "#b89b00", "T": "#008080",
+                  "D": "#8b4513", "P": "#008a00", "Q": "#8000a0"},
 }
 
 

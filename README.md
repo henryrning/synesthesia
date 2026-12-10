@@ -53,16 +53,17 @@ Examples with pictures and the full wording: `data/tasks_free/README.md`.
 
 | task | `embedded.py` | question (2s among 5s) | answers |
 |---|---|---|---|
-| `figure` | `--open` | What shape do the 2s form? Answer with one word. | free response; shapes square, triangle, diamond, cross (more with `--figures`) |
+| `figure` | `--open --figures ...` | What shape do the 2s form? Answer with one word. | free response; shapes square, rectangle, triangle, diamond, cross, circle |
 | `count` | `--task count` | How many 2s are there? Answer with a number. | free response; 3 to 8 targets |
 | `inout5` | `--task inout --grid 9 --inout_sides` | Where is this single 2: inside the square, above it, below it, to the left of it or to the right of it? | inside, above, below, left, right (chance 20%) |
 | `pathopen` | `--task path --grid 7 --no_dead_ends` | Start at S and step only along 2s ... Which exit do you reach? | A, B, C (chance 33.3%); only the path itself is made of targets |
 
-**More shapes for `figure`** (`--figures`). The four shapes stay; a further shape joins the set only if the models can name it.
-Rule: all four unchanged models (Qwen3.6-27B, Gemma 4 31B, Ministral-3-14B, Phi-4-reasoning-vision-15B) name the shape in at
-least 90% of its items when the targets stand alone. The candidates are closed outlines of the kind of square and triangle,
-defined in `embedded.py` (`POINTS`): `rectangle circle star heart pentagon hexagon`. Judging stays strict: only the shape's own
-word counts (circle for a diamond is wrong, rectangle for a square is wrong).
+**Shapes of `figure`**: square, rectangle, triangle, diamond, cross, circle, in equal shares
+(`--figures square triangle diamond cross circle rectangle --figure_variants rectangle=r31 diamond=dfill13 --figures_name 6h`). Judging is strict: only the shape's own word counts (circle for a
+diamond is wrong, square for a rectangle is wrong). Square, rectangle, triangle and diamond are the four shapes of the published
+embedded-figures test (Ramachandran & Hubbard 2001; Ward et al. 2010); cross and circle are added. The drawings of the rectangle and
+the diamond, and every setting of how a picture is drawn (symbol size and number, stroke edges, font, colour pairs), are listed with
+the values tried in `data/tasks_free/README.md`.
 
 **Letters as the symbols** (`--set letters`). The same four tasks with pairs of similar letters in place of digit pairs, drawn in
 DejaVu Sans Bold at the height of the block digits: the same strokes in another arrangement (`b/d p/q b/p d/q n/u M/W`) and one
@@ -163,7 +164,6 @@ T_CONDS="black drawn alone" sbatch --export=ALL jobs/tasks_free.sbatch
 T_SET=letters T_CONDS="black drawn alone" sbatch --export=ALL jobs/tasks_free.sbatch
 LABEL=_fd python free_read.py Qwen3.6-27B
 SET=letters LABEL=_fd python free_read.py Qwen3.6-27B
-T_TASKS=figure T_FIGURES="rectangle circle star heart pentagon hexagon" T_N=300 T_CONDS="alone black drawn" sbatch --export=ALL jobs/tasks_free.sbatch
 ```
 
 Dev items are for choosing settings (`T_SPLIT=dev`); test items are for reporting.
