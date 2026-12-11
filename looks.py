@@ -1,6 +1,6 @@
 """The digit -> look mappings (fixed by which digit it is), in one place.
 
-Two classes of digits, set by the role a digit mostly plays in the benchmark (role_mapping.py reads them off the item files):
+Two classes of digits, set by the role a digit mostly plays in the benchmark (embedded.py --role_mix):
   PATTERN     3, 7, 1, 9      the target in most of their items
   BACKGROUND  5, 2, 8, 4, 6   the background in most of their items
 A look is a colour name or #rrggbb per digit.

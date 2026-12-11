@@ -61,7 +61,7 @@ class Scenes:
     def digit(self, which, name, font="seg"):
         """A block digit in colour `name`, on a white tile of size x size pixels. SYN_SMOOTH > 1 (the format of data/: 4)
         gives soft, anti-aliased stroke edges: the tile is drawn that many times larger and brought down by resampling;
-        1 (the default) gives hard pixel edges, the format of benchmark/. font other than "seg": the symbol (a digit or a
+        1 (the default) gives hard pixel edges. font other than "seg": the symbol (a digit or a
         letter) in that font (glyph)."""
         if font != "seg":
             return self.glyph(which, name, font)

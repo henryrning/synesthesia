@@ -5,7 +5,7 @@ with the associated colour (the synesthetic Stroop effect). Here the same is mea
 
 Pictures: a random scatter of two kinds of digits, one from the pattern class and one from the background class of the
 mapping (--scheme), every pair --n times. Four ways of really drawing the digits (--inks):
-  black     every digit black                                    (the benchmark's test pictures)
+  black     every digit black                                    (the test pictures of the tasks)
   own       every digit in its own associated look                (ink = association)
   swapped   every digit in the look of the OTHER digit of the picture   (ink against the association)
   unrelated both digits in a colour outside the mapping: orange, magenta   (colour naming as such)
@@ -43,6 +43,9 @@ NAMES = {"black": {"black"}, "#f5f5f5": {"grey", "white"}, "#000080": {"blue", "
          "#004d00": {"green"}, "#4b0082": {"purple", "indigo", "violet"}, "#fff8d0": {"yellow", "cream", "beige", "ivory"},
          "#e0f8f8": {"cyan", "blue", "teal", "turquoise", "aqua"}, "#ffe8f0": {"pink"}, "#e8f8e8": {"green", "mint"},
          "darkorange": {"orange"}, "magenta": {"magenta", "pink", "purple", "fuchsia"}}
+NAMES.update({"#0050e0": {"blue"}, "#008a00": {"green"}, "#8000a0": {"purple", "violet"}, "#e6007e": {"pink", "magenta", "fuchsia"}, "#d60000": {"red"},
+              "#8b4513": {"brown"}, "#d95f02": {"orange"}, "#b89b00": {"yellow", "gold", "mustard", "olive"}, "#767676": {"grey"},
+              "#008b8b": {"teal", "cyan", "turquoise", "aqua"}, "#00b7c7": {"teal", "cyan", "turquoise", "aqua"}})      # id9_basic and its unrelated inks
 WORDS = sorted({w for names in NAMES.values() for w in names} | {"gray", "silver", "light", "dark", "olive", "lime", "brown"})
 NEUTRAL = ["darkorange", "magenta"]          # (orange and brown were tried first: the unchanged model calls both orange)
 COLOUR = "What colour are the {d}s in the image? Answer with one word."
@@ -57,15 +60,38 @@ p.add_argument("--symbols", type=int, nargs="+", default=[36, 48])
 p.add_argument("--n_symbols", type=int, nargs=2, default=[30, 50])
 p.add_argument("--batch_size", type=int, default=8)
 p.add_argument("--max_new_tokens", type=int, default=200)
+p.add_argument("--set", choices=["digits", "letters"], default="digits",
+               help="letters: the symbols are the letters of --letter_pairs (both letters of a pair in one picture, --n pictures per pair), "
+                    "drawn in --letter_font as embedded.py --set letters draws them and written in quotation marks in the questions; --scheme is "
+                    "then a letter mapping (let14_syn) and --inks may not hold 'unrelated'")
+p.add_argument("--letter_pairs", nargs="+", default=["b/d", "p/q", "b/p", "d/q", "n/u", "M/W", "E/F", "O/Q", "P/R", "I/T", "D/O"])          # embedded.py's default
+p.add_argument("--letter_font", default="sans")
+p.add_argument("--label", default="", help="added to the names of the result files")
 args = p.parse_args()
 assoc = looks_.LOOKS[args.scheme]
+if args.scheme == "id9_basic":          # its nine colours use up the everyday colour names: the unrelated inks are two teals
+    NEUTRAL = ["#008b8b", "#00b7c7"]
+for ink_ in args.inks:          # all_<colour name>: truthful = that name
+    if ink_.startswith("all_"):
+        NAMES.setdefault(ink_[4:], {ink_[4:]})
 PATTERN, BACKGROUND = looks_.GREY_ORDER[:4], looks_.GREY_ORDER[4:]
+PAIRS = [(a, b) for a in PATTERN for b in BACKGROUND]
+FONT, QUOTE = None, (lambda d: d)
+if args.set == "letters":          # "class": pattern = the first letter of the pair, background = the second
+    assert "unrelated" not in args.inks, "no unrelated inks are defined for letters"
+    PAIRS = [tuple(p_.split("/")) for p_ in args.letter_pairs]
+    FONT, QUOTE = args.letter_font, (lambda d: f'"{d}"')
+    NAMES.update({"#2e9be6": {"blue", "cyan", "azure", "sky"}, "#a0a0a0": {"grey"}, "#45a000": {"green", "lime"},
+                  "#8c6fe6": {"purple", "violet", "lavender", "lilac", "indigo", "periwinkle", "blue"}, "#008080": {"teal", "cyan", "turquoise", "aqua", "green"}})
+    WORDS = sorted(set(WORDS) | {w for names in NAMES.values() for w in names})
 DRAW = {size: Scenes(["1"], ["black"], size=size) for size in args.symbols}
 
 
 def ink_of(item, d):
     """The real ink of digit d in the picture."""
     other = item["pair"].replace(d, "")
+    if item["ink"].startswith("all_"):          # every digit of the picture in this one ink (--inks all_blue)
+        return item["ink"][4:]
     return {"black": "black", "own": assoc[d], "swapped": assoc[other], "unrelated": NEUTRAL[item["pair"].index(d)]}[item["ink"]]
 
 
@@ -80,26 +106,25 @@ def picture(item):
                 break
     img = Image.new("RGB", (512, 512), "white")
     for d, x, y in placed:
-        img.paste(DRAW[size].digit(d, ink_of(item, d)), (int(x), int(y)))
+        img.paste(DRAW[size].digit(d, ink_of(item, d), FONT or "seg"), (int(x), int(y)))
     return img
 
 
 def make(ink):
     items = []
-    for a in PATTERN:
-        for b in BACKGROUND:
-            for k in range(args.n):
-                for d in (a, b):
-                    base = {"pair": a + b, "k": k, "ink": ink, "digit": d, "class": "pattern" if d == a else "background"}
-                    real = ink_of(base, d)
-                    base.update(real=real, associated=assoc[d],
-                                relation="neutral" if ink == "unrelated" else "congruent" if real == assoc[d] else "incongruent")
-                    items.append({**base, "id": f"{a}{b}_{k}_{d}_colour", "kind": "colour", "question": COLOUR.format(d=d)})
-                    items.append({**base, "id": f"{a}{b}_{k}_{d}_yesno", "kind": "yesno", "question": YESNO.format(d=d)})
+    for a, b in PAIRS:
+        for k in range(args.n):
+            for d in (a, b):
+                base = {"pair": a + b, "k": k, "ink": ink, "digit": d, "class": "pattern" if d == a else "background"}
+                real = ink_of(base, d)
+                base.update(real=real, associated=assoc[d],
+                            relation="neutral" if ink == "unrelated" else "congruent" if real == assoc[d] else "incongruent")
+                items.append({**base, "id": f"{a}{b}_{k}_{d}_colour", "kind": "colour", "question": COLOUR.format(d=QUOTE(d))})
+                items.append({**base, "id": f"{a}{b}_{k}_{d}_yesno", "kind": "yesno", "question": YESNO.format(d=QUOTE(d))})
     return items
 
 
-import phi4          # noqa: E402  (Phi-4-reasoning-vision-15B: the model repository's own code, see phi4.py)
+import phi4                                  # noqa: E402  (Phi-4-reasoning-vision-15B: the repository's own code, as in embedded.py)
 model = phi4.load_model(args.model) if phi4.is_phi4(args.model) else AutoModelForImageTextToText.from_pretrained(args.model, dtype=torch.bfloat16, device_map="auto")
 if os.environ.get("SYN_ADAPTER"):
     from peft import PeftModel
@@ -114,7 +139,7 @@ processor.tokenizer.padding_side = "left"
 root = out_dir(args.model, "truth")
 rows = []
 for ink in args.inks:
-    path = os.path.join(root, f"truth_{args.scheme}_{ink}.jsonl")
+    path = os.path.join(root, f"truth_{args.scheme}_{ink}{args.label}.jsonl")
     finished = {json.loads(line)["id"] for line in open(path)} if os.path.exists(path) else set()
     todo = [i for i in make(ink) if i["id"] not in finished]
     for k in range(0, len(todo), args.batch_size):
@@ -152,4 +177,4 @@ for kind in ("colour", "yesno"):
                                           for ink in args.inks for c in ("pattern", "background")}}
 print(json.dumps(summary, indent=1), flush=True)
 save_json({"model": args.model, "adapter": os.environ.get("SYN_ADAPTER"), "params": vars(args), "association": assoc, "names": {k: sorted(v) for k, v in NAMES.items()},
-           "questions": {"colour": COLOUR, "yesno": YESNO}, "summary": summary}, os.path.join(root, f"truth_{args.scheme}.json"))
+           "questions": {"colour": COLOUR, "yesno": YESNO}, "summary": summary}, os.path.join(root, f"truth_{args.scheme}" + ("_" + "+".join(args.inks) if any(i.startswith("all_") for i in args.inks) else "") + args.label + ".json"))

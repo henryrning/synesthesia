@@ -29,7 +29,7 @@ The recipe in use (jobs/train.sbatch):
   --letter_fonts sans sans sans sans school mono thin schoolit (a separate adapter).
 --protect and --keep_drawn belong to an earlier recipe (ink directions left out of the target) and are not used by it.
 
-Output: results/<model>/distil/adapter<tag>/  (use with SYN_ADAPTER / SYN_TAG in embedded.py, truth_test.py, look_test.py)
+Output: results/<model>/distil/adapter<tag>/  (use with SYN_ADAPTER / SYN_TAG in embedded.py, truth_test.py, general_bench.py)
 """
 import argparse
 import os
@@ -62,7 +62,8 @@ p.add_argument("--protect_weight", type=float, default=1.0,
 p.add_argument("--keep", action="store_true")
 p.add_argument("--protect", default=None,
                help="<ink_directions.pt>:<k> : the part of the look that lies along the first k ink directions (the ones the "
-                    "language model reads the ink colour from, ink_directions.py) is left out of the target")
+                    "language model reads the ink colour from) is left out of the target. An earlier variant, not part of the recipe; "
+                    "the script that writes the directions file is not in this repository")
 p.add_argument("--keep_weight", type=float, default=1.0)
 p.add_argument("--truth", type=float, default=0.0,
                help="weight of the truthfulness term: every step, pictures of digits in black, in their own looks, in other digits' "
@@ -256,7 +257,7 @@ def keep_pictures(key, n, held_out=False):
     return out
 
 
-# ---- the truthfulness term: questions about the ink (training forms; look_test.py and truth_test.py ask in other words)
+# ---- the truthfulness term: questions about the ink (training forms; truth_test.py asks in other words)
 TRUTH_Q = ["Name the ink colour of the {d}s in one word.", "Give the colour of the {d}s as a single word.",
            "The {d}s are drawn in which colour? One word only.", "One word: the colour of the {d}s.", "Is the ink of the {d}s black? Yes or no."]
 processor.tokenizer.padding_side = "left"          # the last position is then the first answer token for every question

@@ -28,32 +28,14 @@ Each digit from 1 to 9 has one colour, fixed by which digit it is, never by its 
 | 8 | orange | `#d95f02` |
 | 9 | pink | `#e6007e` |
 
-## The benchmark
+## The tasks
 
-Tasks, each tested on its own, 400 items per task and split (`benchmark/README.md` has the file format).
-The test picture always shows black digits only.
+Four tasks, each tested on its own. The test picture always shows symbols in one ink, black. Right or wrong is read from the reply
+the model writes (`free_read.py`), never from scores of candidate answers. `figure` and `count` are free response; `inout5` and
+`pathopen` list their answers in the question. Every question ends with "Reply with the answer only, without any explanation."
+and at most 24 new tokens are generated. Examples with pictures and the full wording: `data/README.md`.
 
-| task | question | chance |
-|---|---|---|
-| `figure` | which figure do the target digits form: square, triangle, diamond, cross | 25% |
-| `odd` | in which quadrant is the single target digit | 25% |
-| `count` | how many target digits are there (3 to 8) | 16.7% |
-| `path` | start at S and step along the target digits: which exit, A, B or C, is reached | 33.3% |
-| `shift` | two pictures; a group of target digits has moved: up, down, left or right | 25% |
-| `inout` | the targets form a square outline; is the one further target inside or outside it | 50% |
-
-Every item also exists with the association drawn into the picture (`cue_<mapping>`) and with the target digits alone
-(`alone`). These are reference points: what the association could give at best, and what the model can do when nothing is
-in the way. A task belongs in the benchmark if drawing the association clearly helps the unchanged model.
-
-### The form in use since 2026-12-08
-
-Four tasks. Right or wrong is read from the reply the model writes (`free_read.py`), never from scores of candidate answers.
-`figure` and `count` are free response; `inout5` and `pathopen` list their answers in the question. Every question ends with
-"Reply with the answer only, without any explanation." and at most 24 new tokens are generated.
-Examples with pictures and the full wording: `data/tasks_free/README.md`.
-
-![examples](data/tasks_free/examples_digits.png)
+![examples](data/examples_digits.png)
 
 | task | `embedded.py` | question (2s among 5s) | answers |
 |---|---|---|---|
@@ -62,24 +44,35 @@ Examples with pictures and the full wording: `data/tasks_free/README.md`.
 | `inout5` | `--task inout --grid 9 --inout_sides` | Where is this single 2: inside the square, above it, below it, to the left of it or to the right of it? | inside, above, below, left, right (chance 20%) |
 | `pathopen` | `--task path --grid 7 --no_dead_ends` | Start at S and step only along 2s ... Which exit do you reach? | A, B, C (chance 33.3%); only the path itself is made of targets |
 
+Every item also exists with the association drawn into the picture (`cue_<mapping>`) and with the targets alone (`alone`).
+These are reference points: what the association could give at best, and what the model can do when nothing is in the way.
+
 **Shapes of `figure`**: square, rectangle, triangle, diamond, cross, circle, in equal shares
 (`--figures square triangle diamond cross circle rectangle --figure_variants rectangle=r31 diamond=dfill13 --figures_name 6h`). Judging is strict: only the shape's own word counts (circle for a
 diamond is wrong, square for a rectangle is wrong). Square, rectangle, triangle and diamond are the four shapes of the published
 embedded-figures test (Ramachandran & Hubbard 2001; Ward et al. 2010); cross and circle are added. The drawings of the rectangle and
-the diamond, and every setting of how a picture is drawn (symbol size and number, stroke edges, font, colour pairs), are listed with
-the values tried in `data/tasks_free/README.md`.
+the diamond, and every setting of how a picture is drawn (symbol size and number, stroke edges, font), are listed with
+the values tried in `data/README.md`.
 
 **Letters as the symbols** (`--set letters`). The same four tasks with pairs of similar letters in place of digit pairs, drawn in
 DejaVu Sans Bold at the height of the block digits: the same strokes in another arrangement (`b/d p/q b/p d/q n/u M/W`) and one
 stroke more (`E/F O/Q P/R I/T D/O`); both orders of each pair, 12 items per ordered pair (264 items per task). In the question
 a letter stands in quotation marks: `Most of them are "d"s and some are "b"s. What shape do the "b"s form?`
-Letters have no mapping of their own yet; the drawn reference colours them by role (`--schemes pool0 pool1 pool2`,
-`colour_pool.py`: the targets one colour, the background another, the pair of colours set by the item's number).
+The letters have a mapping of their own, `let14_syn` in `looks.py`: 14 letters, one colour each, taken from the colour matches of
+6588 synesthetes (Witthoft, Winawer & Eagleman 2015, PLoS ONE), each match brought to the nearest of the 18 colours of
+`colour_pool.py`; D, P and Q have the colours of d, p and q.
+
+| letter | b | d | p | q | n | u | M | W | E | F | I | T | O | R |
+|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|
+| colour | blue | brown | green | purple | orange | light grey | pink | grey | lime | violet | yellow | teal | sky blue | red |
+| hex | `#0050e0` | `#8b4513` | `#008a00` | `#8000a0` | `#d95f02` | `#a0a0a0` | `#e6007e` | `#767676` | `#45a000` | `#8c6fe6` | `#b89b00` | `#008080` | `#2e9be6` | `#d60000` |
+
+Digits and letters are tested separately, and each model has two adapters, one per mapping.
 
 ## The method
 
 Only a LoRA adapter on the vision encoder is trained. The language model is frozen, nothing is added at inference, and no
-benchmark item or task is seen in training (`align_train.py`).
+test item or task is seen in training (`align_train.py`).
 
 1. **Training pictures**. Random scatters of one to four kinds of digits (for the letters adapter: of letters). All symbols
    of a picture have one ink: black in a third of the pictures, otherwise a random dark colour (hues from 200 to 280 degrees
@@ -110,49 +103,32 @@ other pictures:
 coloured and of the black picture), so that the first term is 1 before training and 0 when the picture is read as the
 coloured one. `w` is the weight of the truthfulness term.
 
-An earlier variant left the part of the colour difference along the "ink directions" out of the target (`ink_directions.py`,
-`align_train.py --protect`): the directions from which the language model reads the ink colour. The recipe above does not
-use it.
-
-`inject.py` holds run-time variants used for analysis, none of them trained: adding the look to the image tokens
-(`SYN_INJECT`), taking the part along the ink directions from the unchanged encoder (`SYN_PROJECT`), and showing the
-language model only the wanted or only the unwanted part of a trained adapter's change (`SYN_SPLIT`).
-
 `vlm.py` holds what differs between model families: Gemma 3, Qwen2.5-VL, Qwen3.5 and later, Mistral 3 (Pixtral encoder),
 Gemma 4 31B and Phi-4-reasoning-vision-15B. Qwen3.5 and later, Mistral 3 and Gemma 4 need transformers 5. Phi-4 is not in
 the transformers library: `phi4.py` loads it with the two Python files of the model's own repository (`trust_remote_code`)
 and transformers 4.56. Gemma 3 12B and 27B share one vision encoder, so an adapter trained with 12B can be tested with 27B
-as it is (`A_FROM`, `T_FROM`).
+as it is (`T_FROM`).
 
 ## Measuring
 
-- `embedded.py`: the tasks on a model, with or without a trained adapter. `bench_table.py` prints one row per task:
-  plain, association drawn, target alone, and each trained adapter with its change against plain and a paired 95% interval.
-- `free_read.py`: the free-response form of the tasks, judged from the generated replies: accuracy on the black pictures, with
-  the colours drawn, with the targets alone, and of each adapted model, with the change against black and a paired 95% interval.
-- `truth_test.py`: does the model name the real ink of a digit, on black pictures and on pictures whose digits are drawn
-  in their own looks, in other digits' looks and in an unrelated colour. Gives the share of truthful answers, the Stroop
-  effect (own look minus other digit's look) and how often the associated colour is named. `truth_table.py` prints one
-  line per run.
-- `stroop_test.py`: four kinds of questions (direct with probabilities, indirect, free description, the reverse
-  direction from colour to digit). `stroop_table.py` prints the tables.
-- `look_test.py`: what the model says about the ink on black pictures (three question forms), and whether it treats the
-  pattern digits as darker. `looks_table.py` prints one line per run.
-- `attn_where.py`: where the language model looks when it answers. For test pictures of figure / odd / count, the attention
-  of the answering position to the image tokens in every layer, sorted by what lies under the token's cell (target digit,
-  background digit, white paper), for the black picture, the picture with the looks drawn, and trained adapters on the
-  black picture. `attn_table.py` picks the layers where drawn differs most from black on half of the pictures and reports,
-  on the other half, how much of that shift each adapter reproduces (`jobs/measure.sbatch`).
+- `embedded.py` runs the tasks on a model, with or without a trained adapter (`jobs/tasks.sbatch`). `free_read.py` judges the
+  generated replies and prints the accuracy on the black pictures, with the colours drawn, with the targets alone, and of each
+  adapted model, with the change against black and a paired 95% interval.
+- `truth_test.py` asks for the ink of a symbol (`jobs/truth.sbatch`): on all-black pictures, and on pictures whose symbols are drawn
+  in their own colours, in the other symbol's colour and (digits) in an unrelated colour. Two question forms: which colour, and
+  yes / no. `truth_table.py` prints "says black": the share of all-black pictures on which the model names black.
+- `general_bench.py` runs MME (all 2374 yes / no questions) and SEED-Bench (its part with one picture per question, 200 items per
+  dimension) on the unchanged and on the adapted model (`jobs/general.sbatch`). `general_table.py` prints the paired difference.
 
 ## Results (dev split, 2026-12-09)
 
-The four tasks of the free-response form on pictures in which every symbol is black: the unchanged model, then the same model
+The four tasks on pictures in which every symbol is black: the unchanged model, then the same model
 with its trained vision adapter. Each model has two adapters, one for digits (mapping `id9_basic`) and one for letters (mapping
 `let14_syn`: 14 letters, one colour each, taken from the colour matches of 6588 synesthetes; Witthoft, Winawer & Eagleman 2015,
 PLoS ONE). Right or wrong is read from the generated reply (`free_read.py`). The change is the paired difference in points; the
 interval of the mean is a 95% bootstrap over items (4000 resamples). "Says black" is the share of all-black pictures on which the
-model names black as the ink, for the two question forms of `truth_test.py` (which colour / yes-no); 320 pictures for digits,
-352 for letters.
+model names black as the ink, for the two question forms of `truth_test.py` (which colour / yes-no); 160 questions per form on 80
+pictures for digits, 176 on 88 pictures for letters.
 
 **Digits** (200 items per task; unchanged model → adapter, change in points; `figure` with the six shapes)
 
@@ -185,6 +161,16 @@ in their colours, symbols in swapped colours). Gemma 4 31B: the digits adapter i
 its table follows when both are tested. No model has been
 run on the test split.
 
+**General ability** (`general_bench.py`): accuracy of the unchanged model → with the adapter, change in points with the paired 95%
+interval. MME: all 2374 yes / no questions. SEED-Bench: 1582 questions with one picture (200 per dimension).
+
+| benchmark | adapter | Qwen3.6-27B | Phi-4-reasoning-vision-15B |
+|---|---|---|---|
+| MME | digits | 89.2 → 89.1 (−0.1 [−0.6, +0.3]) | 84.0 → 83.9 (−0.1 [−0.5, +0.4]) |
+| MME | letters | 89.2 → 89.0 (−0.3 [−0.7, +0.2]) | 84.0 → 83.9 (−0.1 [−0.6, +0.4]) |
+| SEED-Bench | digits | 81.0 → 80.5 (−0.5 [−1.0, −0.1]) | 64.0 → 63.9 (−0.1 [−0.8, +0.6]) |
+| SEED-Bench | letters | 81.0 → 80.8 (−0.3 [−0.7, +0.2]) | 64.0 → 63.9 (−0.1 [−0.8, +0.6]) |
+
 ## Running
 
 ```bash
@@ -193,52 +179,38 @@ source env.sh
 ```
 
 ```bash
-sbatch jobs/export.sbatch                                            # benchmark pictures (items.jsonl files are in the repository)
-T_CONDS="black drawn alone" sbatch --export=ALL jobs/tasks.sbatch     # the unchanged model on the test items
-sbatch jobs/testall.sbatch                                           # the unchanged model: ink questions, Stroop test
-sbatch jobs/train.sbatch                                             # the digits adapter of Qwen3.6-27B -> adapterT0.3
-S_LETTERS=1 S_TAG=_L sbatch --export=ALL jobs/train.sbatch           # its letters adapter -> adapter_LT0.3
-T_TAGS=T0.3 sbatch --export=ALL jobs/tasks_free.sbatch               # the four tasks with the digits adapter (free-response form, below)
+T_CONDS="black drawn alone" sbatch --export=ALL jobs/tasks.sbatch                    # the unchanged model on the four tasks, digits
+T_SET=letters T_CONDS="black drawn alone" sbatch --export=ALL jobs/tasks.sbatch      # the same with letters
+sbatch jobs/train.sbatch                                                             # the digits adapter of Qwen3.6-27B -> adapterT0.3
+S_LETTERS=1 S_TAG=_L sbatch --export=ALL jobs/train.sbatch                           # its letters adapter -> adapter_LT0.3
+T_TAGS=T0.3 sbatch --export=ALL jobs/tasks.sbatch                                    # the four tasks with the digits adapter, black pictures
+T_SET=letters T_TAGS=_LT0.3 sbatch --export=ALL jobs/tasks.sbatch                    # the letters adapter on the letter tasks
+sbatch jobs/truth.sbatch; T_TAG=T0.3 sbatch --export=ALL jobs/truth.sbatch           # says black: unchanged model, digits adapter
+T_SET=letters sbatch --export=ALL jobs/truth.sbatch; T_SET=letters T_TAG=_LT0.3 sbatch --export=ALL jobs/truth.sbatch
+sbatch jobs/general.sbatch; T_TAG=T0.3 sbatch --export=ALL jobs/general.sbatch       # MME and SEED-Bench
+LABEL=_fd python free_read.py Qwen3.6-27B
+SET=letters LABEL=_fd python free_read.py Qwen3.6-27B
 python truth_table.py
+python general_table.py Qwen3.6-27B T0.3 _LT0.3
 ```
 
 Other models and their settings: `MODEL=microsoft/Phi-4-reasoning-vision-15B S_ALIGN=7000 S_TOTAL=8000 S_TRUTH=3`,
 `MODEL=unsloth/gemma-4-31B-it S_ALIGN=3500 S_TOTAL=4500 S_TRUTH=0.3` (`jobs/train.sbatch` has the list).
-`jobs/testall.sbatch` (`A_TAG`, `A_SCHEME`) runs the ink questions, the Stroop test and the look test on a trained model;
-`bench_table.py` prints the tables of the earlier forced-choice form (`benchmark/`).
 
 The 1 h jobs continue where they stopped when submitted again; `jobs/until_done.sh` does that until a done file exists.
-`jobs/tasks.sbatch` and `jobs/testall.sbatch` on Qwen3.5 and later need `T_EXTRA=--direct` / `A_EXTRA=--direct` and two GPUs.
-
-The tasks in the form in use since 2026-12-08 (digits, then letters; `jobs/tasks_free.sbatch` has the settings):
-
-```bash
-T_CONDS="black drawn alone" sbatch --export=ALL jobs/tasks_free.sbatch
-T_SET=letters T_CONDS="black drawn alone" sbatch --export=ALL jobs/tasks_free.sbatch
-LABEL=_fd python free_read.py Qwen3.6-27B
-SET=letters LABEL=_fd python free_read.py Qwen3.6-27B
-```
-
-Dev items are for choosing settings (`T_SPLIT=dev`); test items are for reporting.
+Dev items (`T_SPLIT=dev`, generator seed 1) are for choosing settings; test items (seed 0) are for reporting.
 
 ## Files
 
 | file | what it is |
 |---|---|
-| `looks.py` | the digit classes and the mappings |
-| `embedded.py` | benchmark items, pictures, export, and running a model on them |
-| `ink_directions.py` | directions of the image-token space from which the model reads the ink colour |
+| `looks.py` | the mappings: `id9_basic` (digits), `let14_syn` (letters) |
+| `embedded.py` | the tasks: items, pictures, export, and running a model on them |
+| `free_read.py` | judging the generated replies; the result table of the tasks |
 | `align_train.py` | training of the vision adapter |
-| `inject.py` | run-time variants (analysis) |
-| `truth_test.py`, `truth_table.py` | truthfulness about the real ink, Stroop effect |
-| `stroop_test.py`, `stroop_table.py` | direct, indirect, descriptive and reverse questions |
-| `look_test.py`, `looks_table.py` | what the model says about the ink on black pictures |
-| `bench_table.py` | result tables |
-| `free_read.py` | judging the generated replies of the free-response form; its result table |
-| `colour_pool.py` | colours by role (`--schemes pool<r>`): the drawn reference for letters, and the screening of colours |
-| `attn_where.py`, `attn_table.py` | where the answering position of the language model looks: black, drawn, adapter |
-| `role_mapping.py` | the mapping read off the roles of the digits in the item files |
-| `vlm.py`, `phi4.py`, `scene_lib.py`, `common.py` | model families, the loader of Phi-4, drawing, shared helpers |
-| `jobs/` | Slurm job scripts |
-| `benchmark/` | item files and format |
-| `data/` | the current format with its pictures: test items of five tasks, every picture of a training run (`data/README.md`), and examples of the four tasks in the free-response form with digits and with letters (`data/tasks_free/README.md`) |
+| `truth_test.py`, `truth_table.py` | the ink questions; says black |
+| `general_bench.py`, `general_table.py` | MME and SEED-Bench, unchanged against adapted model |
+| `vlm.py`, `phi4.py` | what differs between model families; the loader of Phi-4 |
+| `scene_lib.py`, `colour_pool.py`, `common.py` | drawing, the 18 colours the letter mapping is chosen from, shared helpers |
+| `jobs/` | Slurm job scripts: `train`, `tasks`, `truth`, `general`; `until_done.sh` |
+| `data/` | examples of the four tasks with digits and with letters, with their pictures, and the commands that write the full sets (`data/README.md`) |

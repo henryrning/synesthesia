@@ -16,7 +16,7 @@ per shape; the replies given most often.
 usage: free_read.py <model folder> [name=<results folder of an adapted model> ...]
        e.g. LABEL=_fd free_read.py Qwen3.6-27B adapter=Qwen3.6-27B__distil_w03
 env:   SET     digits9 (default) or letters             LABEL   suffix of the result files (embedded.py --label)
-       CUE     the schemes drawn, default id9_basic (digits9) or "pool0 pool1 pool2" (letters); several: the mean of them
+       CUE     the schemes drawn, default the mapping: id9_basic (digits9) or let14_syn (letters); several: the mean of them
        SHAPES  the shape set of the figure run (file names ..._shapes<name>...): --figures_name, or the number of shapes when none was
                given; default 6h (the six shapes in use); 0: a run without --figures
        TASKS   default: figure count inout5 pathopen     SIZE    symbol size, default 48
@@ -31,7 +31,7 @@ import numpy as np
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 SET, LABEL, SIZE = os.environ.get("SET", "digits9"), os.environ.get("LABEL", ""), os.environ.get("SIZE", "48")
-CUE = os.environ.get("CUE", "pool0 pool1 pool2" if SET == "letters" else "id9_basic").split()
+CUE = os.environ.get("CUE", "let14_syn" if SET == "letters" else "id9_basic").split()
 STEM = {"figure": f"{SET}_scattered_shapes{os.environ.get('SHAPES', '6h')}".replace("_shapes0", ""), "count": f"count_{SET}_scattered",
         "inout5": f"inout_{SET}_grid_sides", "pathopen": f"path_{SET}_grid_open"}
 OPT = {"count": ["3", "4", "5", "6", "7", "8"], "inout5": ["inside", "above", "below", "left", "right"], "pathopen": ["A", "B", "C"]}

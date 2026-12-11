@@ -21,7 +21,7 @@ Digit pairs (--role_mix): the digits 1-9 fall into a pattern class (looks.PATTER
 target in most of its items and a background-class digit is the background in most of its. Default 60 / 20 / 10 / 10:
 shares of items with (pattern target, background-class background), the reverse, both pattern, both background.
 
-The form in use since 2026-12-08 (data/tasks_free/, jobs/tasks_free.sbatch): four tasks, each answer read from the reply that
+The form in use (data/tasks/, jobs/tasks.sbatch): four tasks, each answer read from the reply that
 the model writes (free_read.py); nothing is read from scores of candidate answers.
   figure --open --figures square triangle diamond cross circle rectangle --figure_variants rectangle=r31 diamond=dfill13 --figures_name 6h
                            free response: "What shape do the 2s form? Answer with one word." Six shapes in equal shares: the four of
@@ -41,7 +41,7 @@ Picture versions of the same item:
   plain            every digit black: the TEST picture
   --schemes NAME   the digit -> look mapping NAME of looks.py drawn into the picture (what a code could give at best);
                    pool<r>: colours by ROLE - the targets one colour, the background another, the pair of colours set by the
-                   item's number (colour_pool.py). Used for letters, and to screen colours for a digit mapping
+                   item's number (colour_pool.py). Used to screen colours for a mapping
                    pair_<rrggbb>_<rrggbb>: colours by role with ONE fixed pair - every target in the first colour, every
                    background symbol in the second (pair_ff0000_008000: red among green; pair_000000_dcdcdc: black among
                    light grey). Used to find out what separates the targets for a model: hue, or lightness
@@ -63,11 +63,11 @@ symbol count, font or SYN_SMOOTH needs a --figures_name or --label of its own.
 
 Scoring: figure, odd, count, shift: the reply is generated and the last answer word in it counts. path, inout: forced choice
 (--choice): the option whose first token is the most likely first token of the reply; the scores of the options are saved so
-that the model's preference for one option (a letter; "inside") can be taken out (bench_table.py).
+that the model's preference for one option (a letter; "inside") can be taken out. With --answer_only (the form in use)
+nothing is read from scores: free_read.py judges the generated reply.
 
---model export   writes the benchmark files (benchmark/README.md) instead of running a model; OUT = the benchmark folder.
-With SYN_ADAPTER / SYN_TAG set, the trained vision adapter is folded into the model first (results in their own folder);
-with SYN_INJECT or SYN_PROJECT see inject.py.
+--model export   writes the items and their pictures (data/README.md) instead of running a model; OUT = the folder (default export).
+With SYN_ADAPTER / SYN_TAG set, the trained vision adapter is folded into the model first (results in their own folder).
 
 Output: results/<model>/embedded/<name>_s<symbol>.jsonl and embedded_<name>.json
         name = [<task>_]<set>_<scattered|grid>[_shapes<n>][_open][_sides][_<scheme>][_targets_only]<label>
@@ -153,7 +153,7 @@ SIDES5 = ["inside", "above", "below", "left", "right"]
 OPTIONS_SENTENCE = "Answer with one of: square, triangle, diamond, cross."
 
 p = argparse.ArgumentParser()
-p.add_argument("--model", required=True, help="a model id, or 'export' to write the benchmark files")
+p.add_argument("--model", required=True, help="a model id, or 'export' to write the items and their pictures")
 p.add_argument("--task", choices=list(ANSWERS_OF), default="figure")
 p.add_argument("--symbols", type=int, nargs="+", default=[36, 48], help="symbol sizes in pixels; each is run on the same items")
 p.add_argument("--n_items", type=int, default=400)
@@ -521,7 +521,7 @@ items = make_items()
 
 # ------------------------------------------------------------------------------------------------- the benchmark files
 if args.model == "export":
-    root_ = os.path.join(os.environ.get("OUT", "benchmark"), args.task, args.split)
+    root_ = os.path.join(os.environ.get("OUT", "export"), args.task, args.split)
     rows_ = []
     for scheme in (args.schemes or [None]):
         variant = "alone" if args.targets_only else f"cue_{scheme}" if scheme else "plain"
@@ -558,12 +558,10 @@ if args.model == "export":
 import torch                                                         # noqa: E402
 from transformers import AutoModelForImageTextToText, AutoProcessor  # noqa: E402
 
-import inject                                                        # noqa: E402
 import vlm                                                           # noqa: E402
 
 import phi4          # noqa: E402  (Phi-4-reasoning-vision-15B: the model repository's own code, see phi4.py)
 model = phi4.load_model(args.model) if phi4.is_phi4(args.model) else AutoModelForImageTextToText.from_pretrained(args.model, dtype=torch.bfloat16, device_map="auto")
-inject.remember(model)                       # SYN_PROJECT: keeps the unchanged vision encoder before an adapter is folded in
 if os.environ.get("SYN_ADAPTER"):
     from peft import PeftModel
     for folder_ in os.environ["SYN_ADAPTER"].split(","):          # several adapters: folded in one after the other
@@ -574,7 +572,6 @@ processor = phi4.Processor(args.model) if phi4.is_phi4(args.model) else AutoProc
 vlm.prepare(processor)                       # models that think first are asked to answer directly
 processor.tokenizer.padding_side = "left"
 root = out_dir(args.model, "embedded")
-INJECT = inject.setup(model)                 # SYN_INJECT: a look added to the image tokens at run time
 
 
 def read(path):
@@ -594,10 +591,6 @@ for scheme in (args.schemes or [None]):
                                                    {"type": "text", "text": ask(i) + DIRECT}]}] for i in part]
             inputs = processor.apply_chat_template(chats, add_generation_prompt=True, tokenize=True, return_dict=True, padding=True,
                                                    return_tensors="pt").to(model.device, dtype=torch.bfloat16)
-            if INJECT:                       # the same pictures with the looks drawn, for the look added at run time
-                was, scheme = scheme, INJECT
-                inject.set_coded(processor, [picture(i, symbol) for i in part])
-                scheme = was
             kept = {}
             if args.choice:                  # padding is on the left, so the last position is the first token of the reply
                 first = [processor.tokenizer.encode(o, add_special_tokens=False)[0] for o in ANSWERS]

@@ -8,4 +8,5 @@ export SYN_PHOTOS=/path/to/mmbench_dev.parquet     # photographs for the keep te
 export BINDING_REPO=/path/to/binding               # a clone of https://github.com/thisisadax/binding (coloured shapes for the keep term)
 # export SYN_FONTS=/path/to/fonts                 # only if the training fonts are not in the system's font folders (scene_lib.py FONT_FILES:
 #                                                  #   DejaVuSans-Bold.ttf, DejaVuSansMono-Bold.ttf, C059-Bold.otf, C059-Italic.otf, URWGothic-Book.otf)
-export SYN_SMOOTH=4                                # soft-edged digit strokes, the format of data/ (leave unset for the hard-edged format of benchmark/)
+export SYN_SMOOTH=4                                # soft-edged strokes: every symbol is drawn four times larger and brought down (the format of all pictures)
+# export SYN_GENERAL=/path/to/general_data       # general_bench.py: a folder with mme/test-*.parquet (lmms-lab-encoder/MME) and seedbench/test-*.parquet (lmms-lab-encoder/SEED-Bench)

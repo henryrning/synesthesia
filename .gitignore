@@ -3,5 +3,7 @@ results/
 logs/
 __pycache__/
 *.pyc
-benchmark/*/*/images/
+export/
+general_data/
 results_smoke/
+benchmark/

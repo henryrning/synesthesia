@@ -1,105 +1,130 @@
-# Data in the current format
+# The four tasks: examples and format
 
-`benchmark/` holds the item files of the earlier format (hard pixel edges, grey and dark / pale colour mappings). This folder
-holds the data of the format in use since 2026-12-02, **with the pictures**:
+Examples of the current tasks: **one item per answer** of every task, with digits and with letters, in three picture versions.
+The full sets (200 items per task with digits, 264 with letters) are written by the commands at the end; they are not stored here.
 
-- 512 x 512 page, white; block digits of 36 or 48 pixels
-- **soft-edged strokes**: every digit is drawn four times larger and brought down by resampling (`SYN_SMOOTH=4`,
-  `scene_lib.Scenes.digit`). Training and test pictures are drawn by this one function.
-- mapping **`id9_basic`** (`looks.py`): every digit has one clearly visible colour with its own basic colour name
-
-| digit | 3 | 7 | 1 | 9 | 5 | 2 | 8 | 4 | 6 |
-|---|---|---|---|---|---|---|---|---|---|
-| class | pattern | pattern | pattern | pattern | background | background | background | background | background |
-| colour | blue | green | purple | pink | red | brown | orange | yellow | grey |
-| value | `#0050e0` | `#008a00` | `#8000a0` | `#e6007e` | `#d60000` | `#8b4513` | `#d95f02` | `#b89b00` | `#767676` |
+Format of the pictures: 512 x 512 white page, symbols of 48 pixels, soft-edged strokes (every symbol is drawn four times larger and
+brought down by resampling, `SYN_SMOOTH=4`). Training and test pictures are drawn by the same function (`scene_lib.py`).
+The items are those of `dev` (generator seed 1), the split on which every setting was chosen and every number so far was measured.
 
 ```
-data/tasks/<task>/<split>/items.jsonl                               the test items
-data/tasks/<task>/<split>/images/<version>/s<size>/<item>.png       their pictures
-data/train/pairs.jsonl, keep.jsonl, ink_questions.jsonl             every picture of a training run, described
-data/train/images/                                                  the pictures of the first 100 steps
-data/tasks_free/                                                    the form in use since 2026-12-08: examples (tasks_free/README.md)
-data/make_train.py                                                  writes data/train/
+examples_digits.png, examples_letters.png           one item per task: black (the test picture) | colours drawn | targets alone
+examples_shapes.png                                 the six shapes of the figure task
+tasks/digits/<task>/items.jsonl                     figure 6 items, count 6, inout 5, path 3 (one per answer)
+tasks/digits/<task>/images/<version>/s48/           plain | cue_id9_basic | alone
+tasks/letters/<task>/items.jsonl                    the same with letters
+tasks/letters/<task>/images/<version>/s48/          plain | cue_let14_syn | alone
 ```
 
-The four tasks in the form in use since 2026-12-08 (free response, five-answer inside / outside, path without dead ends), with
-digits and with letters, are shown by examples in `tasks_free/` (`tasks_free/README.md`).
+![digits](examples_digits.png)
 
-## Test data: `tasks/`
+![letters](examples_letters.png)
 
-Five tasks, two splits, **200 items per task and split**, every item at both digit sizes (400 rows per `items.jsonl`,
-1200 pictures per task and split). `dev` (generator seed 1) is the split on which every setting was chosen and every
-number so far was measured; `test` (seed 0) is for reporting and has not been run yet.
+![shapes](examples_shapes.png)
 
-| task | picture | question | answers | chance |
-|---|---|---|---|---|
-| `figure` | about 45 digits scattered; the targets lie on the points of a figure | which figure | square, triangle, diamond, cross | 25% |
-| `count` | about 45 digits scattered; 3 to 8 targets | how many | 3, 4, 5, 6, 7, 8 | 16.7% |
-| `gap` | 9 x 9 grid; the targets form the outline of a square (5 or 7 cells wide) with one target missing | which side is broken | top, bottom, left, right | 25% |
-| `path` | 7 x 7 grid; S on the left, exits A, B, C on the right | which exit do the targets lead to from S | A, B, C | 33.3% |
-| `inout` | 9 x 9 grid; the targets form the outline of a 5 x 5 square, one more target stands alone | is the single target inside or outside | inside, outside | 50% |
+## Tasks and wording
 
-| version | what is drawn | use |
+The question of an item is stored in full in `items.jsonl` (`question`). With digits 2 (target) among 5s:
+
+| task | picture | question | answers |
+|---|---|---|---|
+| `figure` | 48 symbols scattered; the targets lie on the points of a shape | The image shows many small symbols. Most of them are 5s and some are 2s. What shape do the 2s form? Answer with one word. | free response: square, rectangle, triangle, diamond, cross, circle |
+| `count` | 48 symbols scattered; 3 to 8 targets | The image shows many small symbols. Most of them are 5s and a few are 2s. How many 2s are there? Answer with a number. | free response: any number |
+| `inout` (five answers) | 9 x 9 grid; the targets form the outline of a 5 x 5 square, one more target stands alone | The image shows a grid of small symbols. Most of them are 5s and some are 2s. The 2s form the outline of a square, and there is one more 2 that is not part of the outline. Where is this single 2: inside the square, above it, below it, to the left of it or to the right of it? Answer with one of: inside, above, below, left, right. | inside, above, below, left, right (chance 20%) |
+| `path` (no dead ends) | 7 x 7 grid; S on the left, exits A, B, C on the right; only the path is made of targets | The image shows a grid of small symbols, 2s and 5s. The letter S on the left marks the start, and the letters A, B and C on the right mark three exits. Start at S and step only along 2s, moving left, right, up or down (never diagonally). Which exit do you reach? Answer with one letter only: A, B or C. | A, B, C (chance 33.3%) |
+
+Every question ends with " Reply with the answer only, without any explanation." (`--answer_only`). The model generates at
+most 24 new tokens, greedily. Right or wrong is read from that reply by `free_read.py`; no score of a candidate answer is used.
+
+- `figure`: six shapes in equal shares. Only the shape's own word counts. Accepted synonyms: rhombus (diamond), plus (cross).
+  Circle for a diamond is wrong.
+- `count`: the number in the reply (digits or a number word).
+- `inout`: the single target stands in the middle of the square, or outside it beside one of the three middle places of a side;
+  one free cell lies between it and the outline in every case. Answers in equal shares.
+- `path`: the path is one cell wide, runs to the right with up to two vertical pieces and has at least one bend. The other two
+  exits have no targets next to them.
+
+Picture versions: `plain` (every symbol black: **the test picture**), `cue_*` (colours drawn: the upper reference), `alone` (only
+the targets, black).
+
+## The shapes of `figure`
+
+`--figures square triangle diamond cross circle rectangle --figure_variants rectangle=r31 diamond=dfill13 --figures_name 6h`.
+Square, rectangle, triangle and diamond are the four shapes of the published embedded-figures test (Ramachandran & Hubbard 2001;
+Ward et al. 2010); cross and circle are added. The targets lie on the points of the shape; one step between neighbouring points
+of the square is 2.2 symbol sizes (`--step`).
+
+| shape | targets |
+|---|---|
+| square | 8: the outline of a 3 x 3 arrangement |
+| triangle | 6: apex at the top, three along the base |
+| diamond | 13: filled, the points of a square grid (0.75 step) with \|column\| + \|row\| <= 2; 3 steps wide and high (`dfill13`) |
+| cross | 9 |
+| circle | 10, radius 1.25 steps |
+| rectangle | 8: 3 steps wide and 1 high, four along each long side (`r31`) |
+
+The rectangle and the diamond were redrawn on 2026-12-09. With the first drawings (rectangle 3 x 1.5 with a point on each short
+side; diamond outline of 8 points) three of four models did not name them even when only the targets were shown (mean accuracy
+7.1% and 4.3%). Six rectangle and five diamond drawings were tried (`embedded.py`, `VARIANTS`). Rule, set before the runs: per
+shape the drawing with the highest accuracy when only the targets are shown, mean of Qwen3.6-27B, Ministral-3-14B,
+Phi-4-reasoning-vision-15B and Gemma 4 31B (33 dev items per shape). Chosen: `r31` (34.1%) and `dfill13` (31.8%).
+
+## How a picture is drawn
+
+| setting | in use | also tried on the figure task |
 |---|---|---|
-| `plain` | every digit black | **the test picture** |
-| `cue_id9_basic` | every digit in its colour | the association drawn: the upper reference |
-| `alone` | only the target digits, black | what the model can do when nothing is in the way |
+| page | 512 x 512, white | |
+| symbol size (`--symbols`) | 48 pixels | 36, 64 |
+| symbols in a scattered picture (`--n_symbols`) | 48 in all; with 6 to 13 targets about 32 to 42 background symbols find room | exactly 10, 20, 30 background symbols (`--n_background`) |
+| least distance between symbols (`--apart`) | 1.25 symbol sizes | |
+| stroke edges (`SYN_SMOOTH`) | 4: drawn four times larger and brought down (soft edges) | 1 (hard pixel edges), 2 |
+| digits (`--font`) | `seg`: block digits of seven strokes | `sans` (DejaVu Sans Bold) |
+| letters | DejaVu Sans Bold | |
+| colours of the drawn reference (`--schemes`) | the mapping: `id9_basic` (digits), `let14_syn` (letters) | `pair_<rrggbb>_<rrggbb>`: every target in the first colour, every background symbol in the second |
 
-Per task and split, by the classes of the target and the background digit (`pair_kind`): pattern/background 120,
-background/pattern 40, pattern/pattern 20, background/background 20. Answers come in equal shares.
+The names of the result files hold the task, the set, the shape set, the scheme and `--label`. A run with another symbol count,
+font or `SYN_SMOOTH` needs a `--figures_name` or `--label` of its own.
 
-Fields of `items.jsonl`: as in `benchmark/README.md` (`id`, `item`, `task`, `split`, `symbol_size`, `image` with `{variant}`
-for the version, `question`, `options`, `answer`, `target`, `distractor`, `pair_kind`, `layout`, `n_symbols`,
-`symbols` = `[digit, x, y]` of every digit, `generator_seed`; path: `grid`, `marks`, `start_row`, `exit_rows`, `path_cells`,
-`dead_end_cells`), and
-- gap: `grid`, `square_size` (5 or 7)
-- inout: `grid`, `single_target_cell` (`[row, column]`)
+## Letters (`embedded.py --set letters`)
 
-Scoring in this format: forced choice for every task. The answer is the option whose first token is the most likely first
-token of the reply, after each option's mean score over the file is removed. The Qwen models (which reason before they
-answer) get " Reply with the answer only, without any explanation." added to the question, except in `path`.
+Pairs of similar letters in place of digit pairs, both orders of each pair, the 22 ordered pairs in turn (four items each round,
+12 items per ordered pair and task):
 
-The dev items are the ones the models were run on: for figure, count, gap and path, the answer, target digit and
-background digit of every row were compared with the result files (400 of 400 rows per task).
+| kind | pairs |
+|---|---|
+| the same strokes in another arrangement | b/d, p/q, b/p, d/q, n/u, M/W |
+| one stroke more | E/F, O/Q, P/R, I/T, D/O |
 
-## Training data: `train/`
+C/G is left out because C is an exit letter of the path task. The letters are drawn in DejaVu Sans Bold at the font size at which
+the "8" is as high as the block digits (0.76 of the 48-pixel tile). In the question a letter stands in quotation marks:
+`Most of them are "d"s and some are "b"s. What shape do the "b"s form?`
 
-The adapter is trained without task labels (`align_train.py`). Its pictures are drawn during training; each is a function of
-the seed and the step. `make_train.py` writes the description of every picture of the run that gave the current adapter
-(seed 1, 6500 steps: 4500 of the first phase, 2000 of the second) and draws the first 100 steps.
-**No test task appears in training**: the scenes are random scatters with no figure hidden in them, and the only question
-ever asked is the ink colour.
+The drawn reference colours every letter by the mapping `let14_syn` (`looks.py`; the table is in the main `README.md`): each of the
+14 letters has one colour, whichever role it plays in the item.
 
-| file | rows | what a row is |
-|---|---|---|
-| `pairs.jsonl` | 26,000 (4 per step) | one scene of 20 to 60 digits of one to four kinds. It is drawn twice: all digits **black** = what the adapted model sees; every digit in its colour (**coloured**) = what the unchanged model sees. The adapted model's image tokens for the first are trained towards the unchanged model's for the second |
-| `keep.jsonl` | 26,000 (4 per step) | the "other pictures", which must stay as the unchanged model sees them: one photograph, one scene of digits all in one unrelated colour, one scene of digits in their own colours (really drawn), one scene of coloured shapes |
-| `ink_questions.jsonl` | 8,000 (4 per step, steps 4501 to 6500) | a scene and a question about the ink of one of its digits; the answer distribution must stay that of the unchanged model |
+## Fields of `items.jsonl`
 
-Fields: `id`, `step`, `symbol_size`, `n_symbols`, `symbols` = `[digit, x, y]` (the pixel at which the digit's tile is pasted), and
+`id`, `item`, `task`, `split`, `set` (`digits9` or `letters`), `symbol_size`, `image` (with `{variant}` for the version), `question`
+(including the answer-only sentence), `options`, `answer`, `target`, `distractor`, `pair_kind` (digits: the classes of the target and the
+background digit; `letters` for letter items), `layout`, `n_symbols`, `symbols` = `[symbol, x, y]` of every symbol (the pixel at which
+its tile is pasted), `generator_seed`; path: `grid`, `marks` (S, A, B, C with their places), `start_row`, `exit_rows`, `path_cells`,
+`dead_end_cells`; inout: `grid`, `single_target_cell` (`[row, column]`), `square_at` (top-left cell of the square).
 
-- `keep.jsonl`: `kind` = `photo` (`photo_index`, `photo_sha1`), `digits` (`version` = `one_colour` with `colour`, or `coloured`)
-  or `shapes` (`objects`: shape, colour, x, y on a 256 x 256 canvas that is shown at twice the size)
-- `ink_questions.jsonl`: `version`, `digit_asked`, `question`, `ink_of_digit_asked`; versions: `black` (3239 rows),
-  `coloured` (1590, own colours), `swapped` (1564: every digit has the colour of the digit `shift` places further in the
-  order 3 7 1 9 5 2 8 4 6), `one_colour` (1607: all digits in `colour`). Five question forms, one of them yes / no.
+## Commands
 
-Pictures in `train/images/`: `pairs/black/` and `pairs/coloured/` (steps 1 to 100, 400 scenes), `keep/` (the two digit
-scenes of steps 1 to 100), `ink_questions/` (steps 4501 to 4600). All other pictures are drawn from their rows by
-`make_train.py`; with `--check` every drawn picture is drawn a second time from its row alone and the pixels are compared
-(1400 of 1400 equal for the files here).
-
-Not in this repository: the photographs (the development images of MMBench; `photo_index` counts the distinct images in the
-order of the file, `photo_sha1` is the hash of the image bytes; 1019 different photographs are used) and the shape images
-(https://github.com/thisisadax/binding).
+The full dev sets (seed 0 instead of 1 gives the test split, which has not been run on any model yet):
 
 ```bash
-SYN_SMOOTH=4 SYN_PHOTOS=/path/to/mmbench_dev.parquet python data/make_train.py --render 100 --check
+export SYN_SMOOTH=4 OUT=export/digits
+for v in "" "--schemes id9_basic" "--targets_only"; do
+  python embedded.py --model export --open --figures square triangle diamond cross circle rectangle \
+                     --figure_variants rectangle=r31 diamond=dfill13 --figures_name 6h \
+                                                                          --n_items 200 --seed 1 --split dev --symbols 48 --answer_only $v
+  python embedded.py --model export --task count                          --n_items 200 --seed 1 --split dev --symbols 48 --answer_only $v
+  python embedded.py --model export --task inout --grid 9 --inout_sides   --n_items 200 --seed 1 --split dev --symbols 48 --answer_only $v
+  python embedded.py --model export --task path --grid 7 --no_dead_ends   --n_items 200 --seed 1 --split dev --symbols 48 --answer_only $v
+done
 ```
 
-The pictures and rows written by this repository's code were compared with those of the code the training ran on: the three
-files are identical for the steps compared (260) and the pictures equal pixel by pixel (210 of 210).
-
-The generator of the test items of this format (the `gap` task, 200 items per split) is not yet part of `embedded.py` here;
-until it is, the files in `tasks/` are the reference.
+Letters: `--set letters --n_items 264`, and `--schemes let14_syn` for the drawn version.
+Running a model on them and judging its replies: `jobs/tasks.sbatch`, `free_read.py`.
