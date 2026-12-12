@@ -214,3 +214,4 @@ Dev items (`T_SPLIT=dev`, generator seed 1) are for choosing settings; test item
 | `scene_lib.py`, `colour_pool.py`, `common.py` | drawing, the 18 colours the letter mapping is chosen from, shared helpers |
 | `jobs/` | Slurm job scripts: `train`, `tasks`, `truth`, `general`; `until_done.sh` |
 | `data/` | examples of the four tasks with digits and with letters, with their pictures, and the commands that write the full sets (`data/README.md`) |
+| `reasoning_traces/` | the thinking text of Qwen3.6-27B, thinking on, for the four tasks and the ink questions: unchanged model on black and on coloured pictures, adapters on black pictures (`reasoning_traces/README.md`) |
