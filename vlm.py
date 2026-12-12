@@ -183,8 +183,8 @@ def back(tensor, form):
 FIXED_DATE = "2026-11-30"
 
 
-def prepare(processor):
-    """Makes the prompt the same for every model and every day:
+def prepare(processor, thinking=False):
+    """Makes the prompt the same for every model and every day (thinking=True: the model's own thinking is left on, embedded.py --thinking):
     - models that think before they answer (Qwen3.5 and later) are asked to answer directly, as the others do: the first
       reply token is then the answer, which the forced-choice and probability readings need;
     - Mistral's template writes today's date into its default system prompt: the date is fixed (FIXED_DATE), the vendor's
@@ -192,7 +192,7 @@ def prepare(processor):
     template = getattr(processor, "chat_template", None)
     if isinstance(template, str):
         new = template
-        if "enable_thinking" in new and not new.startswith("{%- set enable_thinking = false %}"):
+        if "enable_thinking" in new and not new.startswith("{%- set enable_thinking = false %}") and not thinking:
             new = "{%- set enable_thinking = false %}" + new
         new = new.replace('strftime_now("%Y-%m-%d")', '"' + FIXED_DATE + '"')
         if new != template:

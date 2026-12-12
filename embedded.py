@@ -191,10 +191,21 @@ p.add_argument("--grid", type=int, default=None, help="path, shift, inout: the g
 p.add_argument("--jitter", type=int, default=3, help="path, shift, inout: every digit is moved by up to this many pixels")
 p.add_argument("--label", default="", help="added to the names of the result files (e.g. _v2t test items, _v2d dev items)")
 p.add_argument("--split", default="test", help="--model export: name of the split written (give --seed 0 for test, 1 for dev)")
-p.add_argument("--max_new_tokens", type=int, default=400, help="room for models that reason before they answer")
+p.add_argument("--max_new_tokens", type=int, default=400, help="room for models that reason before they answer; with --thinking: the thinking budget")
+p.add_argument("--first", type=int, default=None, help="run only the first N items of the set (the thinking runs: the first 100 of the 200 / 264 items)")
+p.add_argument("--thinking", action="store_true",
+               help="leave the model's own thinking on (Qwen3.5 and later; the default switches it off). --max_new_tokens is then the thinking budget: "
+                    "a reply whose thinking has not ended by then gets its thinking closed there and the model gives its answer (up to 24 more "
+                    "tokens); the saved reply marks this with [budget]. The answer is read from the text after the thinking. Give the run a --label")
+p.add_argument("--prefill", default=None, choices=["P", "S"],
+               help="with --thinking: the thinking is started with a first-person sentence and the model continues it (PREFILLS). P: 'I pick out "
+                    "only the <target>s and write down where each of them is, once. ...' ending on the opened list 'The <target>s are at:'. "
+                    "S: the same instruction without the opened list")
 p.add_argument("--batch_size", type=int, default=8)
 p.add_argument("--seed", type=int, default=0)
 args = p.parse_args()
+assert not args.prefill or args.thinking, "--prefill: with --thinking"
+assert not (args.thinking and args.choice), "--thinking: the reply is generated, not read from the first token"
 assert not args.figures or (args.task == "figure" and all(f in POINTS for f in args.figures)), "--figures: figure task, shapes of POINTS"
 assert not args.figure_variants or (args.figures and args.figures_name), "--figure_variants: with --figures and a --figures_name"
 assert args.n_background is None or args.task == "figure", "--n_background: figure task"
@@ -485,6 +496,19 @@ def picture(item, symbol, second=False):
 
 
 DIRECT = " Reply with the answer only, without any explanation." if args.answer_only or (args.direct and args.task != "path") else ""
+# --prefill: the first words of the model's thinking, written for it; the model continues from there. {t} = the item's target.
+#   P  only the targets are listed, once, and the answer is taken from the list. The sentence ends on the opened list.
+#   S  the same instruction without the opened list: the model closes its thinking at once and answers (README.md, "Thinking with an injected
+#      first sentence"). Kept to show what the opened list does.
+PREFILLS = {"P": ("I pick out only the {t}s and write down where each of them is, once. Then I answer from these positions, without going over the picture a "
+                  "second time.\nThe {t}s are at:\n"),
+            "S": "I will not write the symbols down one by one. I pick out only the {t}s, note where each of them is, and answer from their positions alone.\n"}
+
+
+def prefill(i):
+    return PREFILLS[args.prefill].format(t=f'"{i["target"]}"' if args.set == "letters" else i["target"]) if args.prefill else ""
+
+
 IMAGES = (False, True) if args.task == "shift" else (False,)          # shift shows two pictures
 
 
@@ -518,6 +542,8 @@ def said(reply):
 
 
 items = make_items()
+if args.first:
+    items = items[:args.first]
 
 # ------------------------------------------------------------------------------------------------- the benchmark files
 if args.model == "export":
@@ -569,13 +595,22 @@ if os.environ.get("SYN_ADAPTER"):
     print("adapter loaded:", os.environ["SYN_ADAPTER"], flush=True)
 model.eval()
 processor = phi4.Processor(args.model) if phi4.is_phi4(args.model) else AutoProcessor.from_pretrained(args.model)
-vlm.prepare(processor)                       # models that think first are asked to answer directly
+assert not (args.thinking and phi4.is_phi4(args.model)), "--thinking: for the models whose chat template has the switch (Qwen3.5 and later)"
+vlm.prepare(processor, thinking=args.thinking)          # models that think first are asked to answer directly, unless --thinking
 processor.tokenizer.padding_side = "left"
 root = out_dir(args.model, "embedded")
 
 
 def read(path):
     return [json.loads(line) for line in open(path)] if os.path.exists(path) else []
+
+
+def longer(inputs, more):
+    """The prompt with further tokens appended to every row: the injected first sentence of the thinking, or the generated thinking and its closing tag."""
+    grown = {k_: torch.cat([v, torch.zeros(len(more), more.shape[1], dtype=v.dtype, device=v.device)], 1)          # per-token inputs of the prompt
+             for k_, v in inputs.items() if k_ not in ("input_ids", "attention_mask") and torch.is_tensor(v) and v.shape == inputs["input_ids"].shape}
+    return {**inputs, **grown, "input_ids": torch.cat([inputs["input_ids"], more], 1),
+            "attention_mask": torch.cat([inputs["attention_mask"], torch.ones(len(more), more.shape[1], dtype=inputs["attention_mask"].dtype, device=more.device)], 1)}
 
 
 for scheme in (args.schemes or [None]):
@@ -585,12 +620,20 @@ for scheme in (args.schemes or [None]):
         path = os.path.join(root, f"{name}_s{symbol}.jsonl")
         finished = {r["id"] for r in read(path)}          # finished items are skipped: a run can be continued
         todo = [i for i in items if i["id"] not in finished]
-        for k in range(0, len(todo), args.batch_size):
-            part = todo[k:k + args.batch_size]
+        parts = [todo[k:k + args.batch_size] for k in range(0, len(todo), args.batch_size)]
+        if args.prefill:          # the sentence is appended to the prompt tokens, so a batch holds items whose sentence has the same number of tokens
+            pre = {i["id"]: processor.tokenizer.encode(prefill(i), add_special_tokens=False) for i in todo}
+            by_length = {}
+            for i in todo:
+                by_length.setdefault(len(pre[i["id"]]), []).append(i)
+            parts = [g[k:k + args.batch_size] for g in by_length.values() for k in range(0, len(g), args.batch_size)]
+        for part in parts:
             chats = [[{"role": "user", "content": [*({"type": "image", "image": picture(i, symbol, b)} for b in IMAGES),
                                                    {"type": "text", "text": ask(i) + DIRECT}]}] for i in part]
             inputs = processor.apply_chat_template(chats, add_generation_prompt=True, tokenize=True, return_dict=True, padding=True,
                                                    return_tensors="pt").to(model.device, dtype=torch.bfloat16)
+            if args.prefill:
+                inputs = longer(inputs, torch.tensor([pre[i["id"]] for i in part], device=inputs["input_ids"].device))
             kept = {}
             if args.choice:                  # padding is on the left, so the last position is the first token of the reply
                 first = [processor.tokenizer.encode(o, add_special_tokens=False)[0] for o in ANSWERS]
@@ -602,9 +645,19 @@ for scheme in (args.schemes or [None]):
                 with torch.no_grad():
                     gen = model.generate(**inputs, max_new_tokens=args.max_new_tokens, do_sample=False)
                 replies = processor.batch_decode(gen[:, inputs["input_ids"].shape[1]:], skip_special_tokens=True)
+                if args.thinking and any("</think>" not in r for r in replies):
+                    # a reply has used all of --max_new_tokens for thinking: the thinking is closed there and the model gives its answer
+                    close = torch.tensor(processor.tokenizer.encode("\n</think>\n\n", add_special_tokens=False), device=gen.device)
+                    more = longer(inputs, torch.cat([gen[:, inputs["input_ids"].shape[1]:], close.expand(len(gen), -1)], 1))
+                    with torch.no_grad():
+                        gen2 = model.generate(**more, max_new_tokens=24, do_sample=False)
+                    after = processor.batch_decode(gen2[:, more["input_ids"].shape[1]:], skip_special_tokens=True)
+                    replies = [r if "</think>" in r else r + "\n</think>[budget]\n\n" + a for r, a in zip(replies, after)]
+                if args.prefill:          # the saved thinking starts with the given sentence
+                    replies = [prefill(i) + r for i, r in zip(part, replies)]
             with open(path, "a") as f:
                 for i, reply in zip(part, replies):
-                    named = said(reply)
+                    named = said(reply.split("</think>")[-1])          # without the model's thinking, if it thought
                     answer = named[-1] if named else None
                     f.write(json.dumps({"id": i["id"], "figure": i["figure"], "target": i["target"], "distractor": i["distractor"],
                                         **({"scores": kept[i["id"]]} if i["id"] in kept else {}), **({"asked": "shape"} if args.open else {}),

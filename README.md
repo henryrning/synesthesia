@@ -171,6 +171,48 @@ interval. MME: all 2374 yes / no questions. SEED-Bench: 1582 questions with one 
 | SEED-Bench | digits | 81.0 → 80.5 (−0.5 [−1.0, −0.1]) | 64.0 → 63.9 (−0.1 [−0.8, +0.6]) |
 | SEED-Bench | letters | 81.0 → 80.8 (−0.3 [−0.7, +0.2]) | 64.0 → 63.9 (−0.1 [−0.8, +0.6]) |
 
+<!-- injected first sentence -->
+
+## Thinking with an injected first sentence (dev split, 2026-12-12)
+
+The tables above are measured with the model's own thinking switched off. With it on (`embedded.py --thinking`), Qwen3.6-27B starts a grid item by copying the picture into text, row by row, and then works on its copy: with the digits adapter, 97% of its thinkings on `inout5` and 97% on `pathopen` hold at least five full rows of the grid, and 97% / 100% have not ended after 1024 new tokens. `--prefill P` writes the first sentence of the thinking for the model. The tokens of
+
+> I pick out only the `<t>`s and write down where each of them is, once. Then I answer from these positions, without going over the picture a second time.  
+> The `<t>`s are at:
+
+(`<t>` = the item's target) are placed right after the opening of the thinking, and the model continues from there. The sentence ends on an opened list. Without it (`--prefill S`: "... I pick out only the `<t>`s, note where each of them is, and answer from their positions alone.") the model closes its thinking at once and answers (digits adapter, dev items 100–199, budget 512, its own thinking → `S`: `figure` 39 → 26, `count` 95 → 89, `inout5` 68 → 29, `pathopen` 65 → 50).
+
+Settings: the first 100 dev items of each task, black pictures, greedy decoding, a thinking budget of 1024 new tokens. A thinking that has not ended by then is closed there and the model gives its answer (up to 24 more tokens). The answer is the text after the thinking, judged by `free_read.py`. Accuracy in percent, the model's own thinking → with the given sentence, and the paired change in points with a 95% bootstrap interval (4000 resamples). Words: mean length of the thinking, the given sentence (35 words) included. Copies the grid: share of thinkings with at least five lines that hold a full row of the grid.
+
+**Digits** (adapter `adapterT0.3`)
+
+| task | unchanged model | with the adapter | words, adapter | copies the grid, adapter |
+|---|---|---|---|---|
+| `figure` | 44 → 52 (+8.0 [−3.0, +19.0]) | 59 → 61 (+2.0 [−10.0, +13.0]) | 514 → 223 |  |
+| `count` | 95 → 84 (−11.0 [−19.0, −4.0]) | 98 → 91 (−7.0 [−14.0, −1.0]) | 416 → 59 |  |
+| `inout5` | 95 → 96 (+1.0 [−5.0, +7.0]) | 96 → 100 (+4.0 [+1.0, +8.0]) | 469 → 187 | 97% → 13% |
+| `pathopen` | 38 → 36 (−2.0 [−14.0, +10.0]) | 71 → 92 (+21.0 [+12.0, +30.0]) | 482 → 327 | 97% → 34% |
+
+**Letters** (adapter `adapter_LT0.3`)
+
+| task | unchanged model | with the adapter | words, adapter | copies the grid, adapter |
+|---|---|---|---|---|
+| `figure` | 30 → 22 (−8.0 [−18.0, +2.0]) | 49 → 45 (−4.0 [−15.0, +7.0]) | 497 → 256 |  |
+| `count` | 52 → 41 (−11.0 [−19.0, −4.0]) | 85 → 74 (−11.0 [−18.0, −5.0]) | 430 → 80 |  |
+| `inout5` | 49 → 54 (+5.0 [−2.0, +13.0]) | 82 → 87 (+5.0 [−2.0, +12.0]) | 529 → 265 | 100% → 22% |
+| `pathopen` | 33 → 34 (+1.0 [−12.0, +14.0]) | 56 → 68 (+12.0 [+1.0, +23.0]) | 546 → 350 | 94% → 35% |
+
+The pictures with three and four kinds of symbols, the pictures with the colours drawn, the budget of 4096 tokens and every thinking text: [`reasoning_traces/`](reasoning_traces/README.md).
+
+```bash
+T_TAGS=T0.3 sbatch --export=ALL jobs/thinking.sbatch                    # the model's own thinking: unchanged model and digits adapter, black pictures
+T_PREFILL=P T_TAGS=T0.3 sbatch --export=ALL jobs/thinking.sbatch        # the same with the given first sentence
+LABEL=_think1024 python free_read.py Qwen3.6-27B adapter=Qwen3.6-27B__distilT0.3
+LABEL=_think1024P python free_read.py Qwen3.6-27B adapter=Qwen3.6-27B__distilT0.3
+```
+
+<!-- end of the injected first sentence -->
+
 ## Running
 
 ```bash
@@ -205,13 +247,13 @@ Dev items (`T_SPLIT=dev`, generator seed 1) are for choosing settings; test item
 | file | what it is |
 |---|---|
 | `looks.py` | the mappings: `id9_basic` (digits), `let14_syn` (letters) |
-| `embedded.py` | the tasks: items, pictures, export, and running a model on them |
+| `embedded.py` | the tasks: items, pictures, export, and running a model on them, with its thinking off or on (`--thinking`, `--prefill`) |
 | `free_read.py` | judging the generated replies; the result table of the tasks |
 | `align_train.py` | training of the vision adapter |
 | `truth_test.py`, `truth_table.py` | the ink questions; says black |
 | `general_bench.py`, `general_table.py` | MME and SEED-Bench, unchanged against adapted model |
 | `vlm.py`, `phi4.py` | what differs between model families; the loader of Phi-4 |
 | `scene_lib.py`, `colour_pool.py`, `common.py` | drawing, the 18 colours the letter mapping is chosen from, shared helpers |
-| `jobs/` | Slurm job scripts: `train`, `tasks`, `truth`, `general`; `until_done.sh` |
+| `jobs/` | Slurm job scripts: `train`, `tasks`, `thinking`, `truth`, `general`; `until_done.sh` |
 | `data/` | examples of the four tasks with digits and with letters, with their pictures, and the commands that write the full sets (`data/README.md`) |
 | `reasoning_traces/` | the thinking text of Qwen3.6-27B, thinking on, for the four tasks and the ink questions: unchanged model on black and on coloured pictures, adapters on black pictures (`reasoning_traces/README.md`) |
