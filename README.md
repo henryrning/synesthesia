@@ -30,19 +30,26 @@ Each digit from 1 to 9 has one colour, fixed by which digit it is, never by its 
 
 ## The tasks
 
-Four tasks, each tested on its own. The test picture always shows symbols in one ink, black. Right or wrong is read from the reply
-the model writes (`free_read.py`), never from scores of candidate answers. `figure` and `count` are free response; `inout5` and
-`pathopen` list their answers in the question. Every question ends with "Reply with the answer only, without any explanation."
-and at most 24 new tokens are generated. Examples with pictures and the full wording: `data/README.md`.
+Five tasks, each tested on its own. The test picture always shows symbols in one ink, black. Right or wrong is read from the reply
+the model writes (`free_read.py`), never from scores of candidate answers. `figure`, `compose` and `trail` are free response; `path`
+and `tally` list their answers in the question. Every question ends with "Reply with the answer only, without any explanation."
+The model's own thinking is left on (`embedded.py --thinking`, a budget of 1024 new tokens) and the answer is the text after it;
+with the thinking switched off at most 24 new tokens are generated. Examples with pictures and the full wording: `data/README.md`.
 
 ![examples](data/examples_digits.png)
 
 | task | `embedded.py` | question (2s among 5s) | answers |
 |---|---|---|---|
 | `figure` | `--open --figures ...` | What shape do the 2s form? Answer with one word. | free response; shapes square, rectangle, triangle, diamond, cross, circle |
-| `count` | `--task count` | How many 2s are there? Answer with a number. | free response; 3 to 8 targets |
-| `inout5` | `--task inout --grid 9 --inout_sides` | Where is this single 2: inside the square, above it, below it, to the left of it or to the right of it? | inside, above, below, left, right (chance 20%) |
-| `pathopen` | `--task path --grid 7 --no_dead_ends` | Start at S and step only along 2s ... Which exit do you reach? | A, B, C (chance 33.3%); only the path itself is made of targets |
+| `path` | `--task path --grid 7` | Start at S and step only along 2s ... Which exit do you reach? | A, B, C (chance 33.3%); each of the other two exits has a dead-end piece of 2 to 4 targets |
+| `compose` | `--task compose --grid 9` | The 2s form the outline of a square. How many 7s are inside it? Answer with a number. | free response; 0 to 4 of the 5 to 7 symbols of the third kind are inside |
+| `trail` | `--task trail --grid 9` | Go in straight lines from the 1 to the 2, then to the 3, then to the 4. How many times does your route cross itself? | free response; 0 or 1 |
+| `tally` | `--task tally --grid 7` | The rows are marked with the letters A to G at both sides. Which row has the most 2s? | A to G (chance 14.3%); another row holds exactly one fewer |
+
+`count`, `inout5` and `pathopen` (the path without dead ends) are the tasks of the earlier set: `count` and `inout5` were replaced
+on 2026-12-12 (the unchanged model answers 95% of both right once it thinks), `pathopen` on 2026-12-13 by the path with dead ends. Their code, examples
+(`data/examples_earlier_digits.png`) and results stay: `T_TASKS="figure count inout5 pathopen"` for the job scripts,
+`TASKS="figure count inout5 pathopen"` for `free_read.py`.
 
 Every item also exists with the association drawn into the picture (`cue_<mapping>`) and with the targets alone (`alone`).
 These are reference points: what the association could give at best, and what the model can do when nothing is in the way.
@@ -54,7 +61,8 @@ embedded-figures test (Ramachandran & Hubbard 2001; Ward et al. 2010); cross and
 the diamond, and every setting of how a picture is drawn (symbol size and number, stroke edges, font), are listed with
 the values tried in `data/README.md`.
 
-**Letters as the symbols** (`--set letters`). The same four tasks with pairs of similar letters in place of digit pairs, drawn in
+**Letters as the symbols** (`--set letters`). The same tasks with pairs of similar letters in place of digit pairs (`trail` has no
+letter version: its way points are the digits 1 to 4; the rows of `tally` are marked 1 to 7, because the letter pairs hold D, E and F), drawn in
 DejaVu Sans Bold at the height of the block digits: the same strokes in another arrangement (`b/d p/q b/p d/q n/u M/W`) and one
 stroke more (`E/F O/Q P/R I/T D/O`); both orders of each pair, 12 items per ordered pair (264 items per task). In the question
 a letter stands in quotation marks: `Most of them are "d"s and some are "b"s. What shape do the "b"s form?`
@@ -94,6 +102,12 @@ test item or task is seen in training (`align_train.py`).
    all-black pictures; among the weights that keep that, the one with the larger task gain. Digits and letters are trained
    into two separate adapters with the same settings.
 
+**Control runs** (`S_CONTROL=random` or `one` for `jobs/train.sbatch`; `align_train.py --teacher_random`, `--teacher_one auto`). Stage 1
+with a teacher picture that carries no association: every symbol in one of the mapping's colours picked at random, or every symbol
+in one and the same colour (of the nine colours the one whose token shift from the black picture is closest in size to that of the
+pictures with the association). The student pictures and the keep term are those of the recipe. A gain that such an adapter also
+shows comes from the training, not from the association.
+
 The loss of stage 2, with `z^` the adapted model's tokens of the single-ink picture, `z*` the wanted tokens and `x°` the
 other pictures:
 
@@ -120,9 +134,50 @@ as it is (`T_FROM`).
 - `general_bench.py` runs MME (all 2374 yes / no questions) and SEED-Bench (its part with one picture per question, 200 items per
   dimension) on the unchanged and on the adapted model (`jobs/general.sbatch`). `general_table.py` prints the paired difference.
 
-## Results (dev split, 2026-12-09)
+## The current task set (dev split, 2026-12-13)
 
-The four tasks on pictures in which every symbol is black: the unchanged model, then the same model
+Qwen3.6-27B on pictures in which every symbol is black, the first 100 dev items of each task: the unchanged model → the same model
+with its trained vision adapter (digits `adapterT0.3`, letters `adapter_LT0.3`), and the paired change in points with a 95% bootstrap
+interval (items resampled). Thinking on: greedy decoding, a thinking budget of 1024 new tokens; a thinking that has not ended by then
+is closed there and the model gives its answer. The opening is the first sentence of the thinking, written for the model
+(`--prefill`, "Thinking with an injected first sentence" below): `P` for `figure`, `path` and `compose`, `Q` for `trail`
+("I pick out only the 1, the 2, the 3 and the 4 and write down where each of them is, once. ... The 1 is at"), none for `tally`.
+
+**Digits**
+
+| task | thinking off | thinking on | thinking on, with the opening |
+|---|---|---|---|
+| `figure` | 30 → 32 (+2.0 [−1, +6]) | 44 → 59 (+15.0 [+7, +24]) | 52 → 61 (+9.0 [−2, +19]) |
+| `path` | not run | 38 → 55 (+17.0 [+5, +28]) | 31 → 86 (+55.0 [+44, +66]) |
+| `compose` | 26 → 27 (+1.0 [−6, +8]) | 86 → 85 (−1.0 [−7, +5]) | 94 → 97 (+3.0 [−2, +9]) |
+| `trail` | 0 → 0 | 75 → 73 (−2.0 [−13, +9]) | 93 → 89 (−4.0 [−10, +2]) |
+| `tally` | not run | 17 → 98 (+81.0 [+73, +88]) | no opening |
+
+The second hundred of the dev items (100–199) with the adapter, thinking on → with the opening: `figure` 52 → 64, `path` 52 → 83,
+`compose` 87 → 91, `trail` 64 → 85.
+
+**Letters** (`trail` has no letter version; `path` with letters has not been run)
+
+| task | thinking off | thinking on | thinking on, with the opening |
+|---|---|---|---|
+| `figure` | 18 → 18 (0.0 [−3, +3]) | 30 → 49 (+19.0 [+7, +31]) | 22 → 45 (+23.0 [+11, +35]) |
+| `compose` | 23 → 44 (+21.0 [+11, +31]) | 58 → 80 (+22.0 [+11, +33]) | 60 → 92 (+32.0 [+22, +42]) |
+| `tally` | not run | 18 → 100 (+82.0 [+74, +89]) | no opening |
+
+With digits the unchanged model reads the `compose` and `trail` pictures as well as the adapted one; the adapter's gain is on `figure`,
+`path` and `tally`, and with letters also on `compose`. The opening helps `path` only together with the adapter (31 against 86).
+
+```bash
+T_TAGS=T0.3 sbatch --export=ALL jobs/thinking.sbatch                        # thinking on: unchanged model and digits adapter, black pictures
+T_PREFILL=inuse T_TAGS=T0.3 sbatch --export=ALL jobs/thinking.sbatch        # the same with the opening in use for each task
+T_N=100 T_TAGS=T0.3 sbatch --export=ALL jobs/tasks.sbatch                   # thinking off
+LABEL=_think1024 python free_read.py Qwen3.6-27B adapter=Qwen3.6-27B__distilT0.3
+LABEL=_think1024inuse python free_read.py Qwen3.6-27B adapter=Qwen3.6-27B__distilT0.3
+```
+
+## Results of the earlier task set, thinking off (dev split, 2026-12-09)
+
+The four tasks of the earlier set (`figure`, `count`, `inout5`, `pathopen`) on pictures in which every symbol is black: the unchanged model, then the same model
 with its trained vision adapter. Each model has two adapters, one for digits (mapping `id9_basic`) and one for letters (mapping
 `let14_syn`: 14 letters, one colour each, taken from the colour matches of 6588 synesthetes; Witthoft, Winawer & Eagleman 2015,
 PLoS ONE). Right or wrong is read from the generated reply (`free_read.py`). The change is the paired difference in points; the
@@ -173,9 +228,9 @@ interval. MME: all 2374 yes / no questions. SEED-Bench: 1582 questions with one 
 
 <!-- injected first sentence -->
 
-## Thinking with an injected first sentence (dev split, 2026-12-12)
+## Thinking with an injected first sentence (earlier task set, dev split, 2026-12-12)
 
-The tables above are measured with the model's own thinking switched off. With it on (`embedded.py --thinking`), Qwen3.6-27B starts a grid item by copying the picture into text, row by row, and then works on its copy: with the digits adapter, 97% of its thinkings on `inout5` and 97% on `pathopen` hold at least five full rows of the grid, and 97% / 100% have not ended after 1024 new tokens. `--prefill P` writes the first sentence of the thinking for the model. The tokens of
+The tables of 2026-12-09 are measured with the model's own thinking switched off. With it on (`embedded.py --thinking`), Qwen3.6-27B starts a grid item by copying the picture into text, row by row, and then works on its copy: with the digits adapter, 97% of its thinkings on `inout5` and 97% on `pathopen` hold at least five full rows of the grid, and 97% / 100% have not ended after 1024 new tokens. `--prefill P` writes the first sentence of the thinking for the model. The tokens of
 
 > I pick out only the `<t>`s and write down where each of them is, once. Then I answer from these positions, without going over the picture a second time.  
 > The `<t>`s are at:
@@ -205,6 +260,7 @@ Settings: the first 100 dev items of each task, black pictures, greedy decoding,
 The pictures with three and four kinds of symbols, the pictures with the colours drawn, the budget of 4096 tokens and every thinking text: [`reasoning_traces/`](reasoning_traces/README.md).
 
 ```bash
+export T_TASKS="figure count inout5 pathopen" TASKS="figure count inout5 pathopen"      # the earlier set
 T_TAGS=T0.3 sbatch --export=ALL jobs/thinking.sbatch                    # the model's own thinking: unchanged model and digits adapter, black pictures
 T_PREFILL=P T_TAGS=T0.3 sbatch --export=ALL jobs/thinking.sbatch        # the same with the given first sentence
 LABEL=_think1024 python free_read.py Qwen3.6-27B adapter=Qwen3.6-27B__distilT0.3
@@ -221,11 +277,13 @@ source env.sh
 ```
 
 ```bash
-T_CONDS="black drawn alone" sbatch --export=ALL jobs/tasks.sbatch                    # the unchanged model on the four tasks, digits
+T_CONDS="black drawn alone" sbatch --export=ALL jobs/tasks.sbatch                    # the unchanged model on the tasks, digits, thinking off
 T_SET=letters T_CONDS="black drawn alone" sbatch --export=ALL jobs/tasks.sbatch      # the same with letters
 sbatch jobs/train.sbatch                                                             # the digits adapter of Qwen3.6-27B -> adapterT0.3
 S_LETTERS=1 S_TAG=_L sbatch --export=ALL jobs/train.sbatch                           # its letters adapter -> adapter_LT0.3
-T_TAGS=T0.3 sbatch --export=ALL jobs/tasks.sbatch                                    # the four tasks with the digits adapter, black pictures
+T_TAGS=T0.3 sbatch --export=ALL jobs/tasks.sbatch                                    # the tasks with the digits adapter, black pictures
+T_TAGS=T0.3 sbatch --export=ALL jobs/thinking.sbatch                                 # the same with the model's thinking on (T_PREFILL=inuse: with the opening)
+S_CONTROL=one S_TAG=_c sbatch --export=ALL jobs/train.sbatch                         # a control adapter: one colour for every symbol -> adapter_cO
 T_SET=letters T_TAGS=_LT0.3 sbatch --export=ALL jobs/tasks.sbatch                    # the letters adapter on the letter tasks
 sbatch jobs/truth.sbatch; T_TAG=T0.3 sbatch --export=ALL jobs/truth.sbatch           # says black: unchanged model, digits adapter
 T_SET=letters sbatch --export=ALL jobs/truth.sbatch; T_SET=letters T_TAG=_LT0.3 sbatch --export=ALL jobs/truth.sbatch
@@ -241,6 +299,7 @@ Other models and their settings: `MODEL=microsoft/Phi-4-reasoning-vision-15B S_A
 
 The 1 h jobs continue where they stopped when submitted again; `jobs/until_done.sh` does that until a done file exists.
 Dev items (`T_SPLIT=dev`, generator seed 1) are for choosing settings; test items (seed 0) are for reporting.
+The job scripts run the current task set; `T_TASKS="figure count inout5 pathopen"` (and `TASKS=...` for `free_read.py`) gives the earlier one.
 
 ## Files
 
@@ -255,5 +314,5 @@ Dev items (`T_SPLIT=dev`, generator seed 1) are for choosing settings; test item
 | `vlm.py`, `phi4.py` | what differs between model families; the loader of Phi-4 |
 | `scene_lib.py`, `colour_pool.py`, `common.py` | drawing, the 18 colours the letter mapping is chosen from, shared helpers |
 | `jobs/` | Slurm job scripts: `train`, `tasks`, `thinking`, `truth`, `general`; `until_done.sh` |
-| `data/` | examples of the four tasks with digits and with letters, with their pictures, and the commands that write the full sets (`data/README.md`) |
-| `reasoning_traces/` | the thinking text of Qwen3.6-27B, thinking on, for the four tasks and the ink questions: unchanged model on black and on coloured pictures, adapters on black pictures (`reasoning_traces/README.md`) |
+| `data/` | examples of the tasks with digits and with letters, with their pictures, and the commands that write the full sets (`data/README.md`) |
+| `reasoning_traces/` | the thinking text of Qwen3.6-27B, thinking on, for the four tasks of the earlier set and the ink questions: unchanged model on black and on coloured pictures, adapters on black pictures (`reasoning_traces/README.md`) |

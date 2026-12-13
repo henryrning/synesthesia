@@ -15,21 +15,38 @@ synesthesia, Ramachandran & Hubbard 2001: a few 2s forming a triangle in a field
   inout    9 x 9 grid: the targets form the outline of a 5 x 5 square and ONE more target stands alone, in the middle of
            the square or outside it, in both cases with exactly one cell between it and the outline: inside or outside
            (neither the place of the single target nor that of the square says anything about the answer)  chance 50%
+  compose  9 x 9 grid of three kinds of symbols: the targets form the outline of a 5 x 5 square and 5 to 7 symbols of a third
+           kind stand in single cells, 0 to 4 of them inside the square; how many are inside                chance 20%
+  trail    9 x 9 grid of one background digit in which the way points 1, 2, 3 and 4 stand in single cells; the route goes in
+           straight lines from the 1 to the 2, to the 3, to the 4; how often does it cross itself: 0 or 1   chance 50%
+  tally    7 x 7 grid whose rows carry the letters A to G at both sides; every row holds some targets, one row holds the
+           most and at least one other row holds one fewer; which row has the most                         chance 14.3%
 
 Digit pairs (--role_mix): the digits 1-9 fall into a pattern class (looks.PATTERN: 3, 7, 1, 9) and a background class
 (5, 2, 8, 4, 6). Every digit is the target in some items and the background in others, but a pattern-class digit is the
 target in most of its items and a background-class digit is the background in most of its. Default 60 / 20 / 10 / 10:
 shares of items with (pattern target, background-class background), the reverse, both pattern, both background.
 
-The form in use (data/tasks/, jobs/tasks.sbatch): four tasks, each answer read from the reply that
-the model writes (free_read.py); nothing is read from scores of candidate answers.
+The form in use (data/tasks/, jobs/tasks.sbatch): five tasks - figure, path, compose, trail, tally - each answer read from
+the reply that the model writes (free_read.py); nothing is read from scores of candidate answers. count, inout5 and pathopen
+(path --no_dead_ends) are the tasks of the earlier set (results of 2026-12-09 and 2026-12-12 in README.md).
   figure --open --figures square triangle diamond cross circle rectangle --figure_variants rectangle=r31 diamond=dfill13 --figures_name 6h
                            free response: "What shape do the 2s form? Answer with one word." Six shapes in equal shares: the four of
                            the published embedded-figures test (square, rectangle, triangle, diamond) and cross, circle; only the
                            shape's own word counts. The rectangle and the diamond in the drawings chosen on 2026-12-09 (VARIANTS).
-  count                    free response: any number can be answered.
-  inout --inout_sides      five answers: the single target is inside the square, or above, below, left or right of it      chance 20%
-  path --no_dead_ends      only the path itself is made of targets (no dead-end pieces at the other two exits)           chance 33.3%
+  path --grid 7            the path with a dead-end piece of 2 to 4 cells at each of the other two exits                  chance 33.3%
+  compose --grid 9         free response: "How many 7s are inside it? Answer with a number." The counted kind is drawn per item from
+                           the symbols that are neither the target nor the background (letters: from those with another colour
+                           in let14_syn). --compose_inside 0 4, --compose_total 5 7
+  trail --grid 9           free response: "How many times does your route cross itself? Answer with a number." Digits only: the
+                           way points are the digits 1 to 4 (--trail_points), the background is one digit above 4, drawn per item.
+                           Way points at least 2.5 cells apart; a crossing lies in the middle 60% of both lines
+  tally --grid 7           one letter. The row with the most targets holds 4 to 6 (--tally_top); every other row holds at
+                           least one target and fewer, one of them exactly one fewer. With --set letters the rows carry the
+                           numbers 1 to 7 (the letter pairs hold D, E and F) and the answer is one number
+  count                    (earlier set) free response: any number can be answered.
+  inout --inout_sides      (earlier set) five answers: the single target is inside the square, or above, below, left or right of it      chance 20%
+  path --no_dead_ends      (earlier set, pathopen) only the path itself is made of targets (no dead-end pieces at the other two exits)
   --answer_only            every question ends with "Reply with the answer only, without any explanation."
   --figures A B ...        figure: the shapes of the items (keys of POINTS). Without it the four shapes of the earlier formats.
   --set letters            the symbols are letters instead of digits: pairs of similar letters (--letter_pairs; both orders of
@@ -61,7 +78,7 @@ How a picture is drawn (512 x 512, white page). The values in use are the defaul
 The names of the result files hold the task, the set, the shape set, the scheme and --label only: a run with another
 symbol count, font or SYN_SMOOTH needs a --figures_name or --label of its own.
 
-Scoring: figure, odd, count, shift: the reply is generated and the last answer word in it counts. path, inout: forced choice
+Scoring: figure, odd, count, shift, compose, trail, tally: the reply is generated and the last answer word in it counts. path, inout: forced choice
 (--choice): the option whose first token is the most likely first token of the reply; the scores of the options are saved so
 that the model's preference for one option (a letter; "inside") can be taken out. With --answer_only (the form in use)
 nothing is read from scores: free_read.py judges the generated reply.
@@ -71,7 +88,8 @@ With SYN_ADAPTER / SYN_TAG set, the trained vision adapter is folded into the mo
 
 Output: results/<model>/embedded/<name>_s<symbol>.jsonl and embedded_<name>.json
         name = [<task>_]<set>_<scattered|grid>[_shapes<n>][_open][_sides][_<scheme>][_targets_only]<label>
-               (_shapes<n>: --figures with n shapes, or _shapes<--figures_name>; _open: path --no_dead_ends; _sides: inout --inout_sides)
+               (_shapes<n>: --figures with n shapes, or _shapes<--figures_name>; _open: path --no_dead_ends; _sides: inout --inout_sides;
+                _p<n>: trail with --trail_points n other than 4)
 """
 import argparse
 import itertools
@@ -130,8 +148,10 @@ VARIANTS = {"rectangle": {"r31": [(x, y) for y in (0, 1) for x in range(4)], "r4
 QUADRANTS = ["top-left", "top-right", "bottom-left", "bottom-right"]
 COUNTS = ["3", "4", "5", "6", "7", "8"]
 EXITS = ["A", "B", "C"]
-ANSWERS_OF = {"figure": FIGURES, "odd": QUADRANTS, "count": COUNTS, "path": EXITS, "shift": ["up", "down", "left", "right"], "inout": ["inside", "outside"]}
-GRID_TASKS = ("path", "shift", "inout")
+ANSWERS_OF = {"figure": FIGURES, "odd": QUADRANTS, "count": COUNTS, "path": EXITS, "shift": ["up", "down", "left", "right"], "inout": ["inside", "outside"],
+              "compose": None, "trail": None, "tally": None}          # the answers of these three follow from the options (set below)
+GRID_TASKS = ("path", "shift", "inout", "compose", "trail", "tally")
+PLACED_TASKS = ("compose", "trail")          # symbols of further kinds stand in single cells of the grid (item["placed"])
 QUESTIONS = {
     "figure": "The image shows many small symbols. Most of them are {d}s and some are {t}s. What figure do the {t}s form? "
               "Answer with one of: square, triangle, diamond, cross.",
@@ -145,7 +165,9 @@ QUESTIONS = {
              "first image to the second, the group of {t}s has moved. In which direction did it move? Answer with one of: up, down, left, right.",
     "inout": "The image shows a grid of small symbols. Most of them are {d}s and some are {t}s. The {t}s form the outline of a square, and "
              "there is one more {t} that is not part of the outline. Is this single {t} inside the square or outside it? "
-             "Answer with one word: inside or outside."}
+             "Answer with one word: inside or outside.",
+    "compose": "The image shows a grid of small symbols. Most of them are {d}s, and some are {t}s and {q}s. The {t}s form the outline of a square. "
+               "How many {q}s are inside it? Answer with a number."}          # trail and tally: written below, from the options
 INOUT_SIDES = ("The image shows a grid of small symbols. Most of them are {d}s and some are {t}s. The {t}s form the outline of a square, and "
                "there is one more {t} that is not part of the outline. Where is this single {t}: inside the square, above it, below it, "
                "to the left of it or to the right of it? Answer with one of: inside, above, below, left, right.")
@@ -172,6 +194,11 @@ p.add_argument("--figures_name", default=None, help="figure: a name for the shap
 p.add_argument("--open", action="store_true", help="figure: free response ('What shape do the 2s form? Answer with one word.')")
 p.add_argument("--inout_sides", action="store_true", help="inout: five answers (inside, above, below, left, right)")
 p.add_argument("--no_dead_ends", action="store_true", help="path: no dead-end pieces at the other two exits")
+p.add_argument("--compose_inside", type=int, nargs=2, default=[0, 4], help="compose: the answers = how many of the counted kind stand inside the square (from, to), in equal shares")
+p.add_argument("--compose_total", type=int, nargs=2, default=[5, 7], help="compose: how many of the counted kind the picture holds (from, to), drawn independently of the answer")
+p.add_argument("--trail_points", type=int, default=4, help="trail: the way points are the digits 1 ... n; with 4 the route crosses itself 0 or 1 times, with 5 up to 3 times")
+p.add_argument("--tally_top", type=int, nargs=2, default=[4, 6],
+               help="tally: smallest and largest number of targets in the row that has the most (the other rows hold 1 .. top - 1)")
 p.add_argument("--answer_only", action="store_true", help="add 'Reply with the answer only, without any explanation.' to every question")
 p.add_argument("--schemes", nargs="+", default=None,
                help="mappings of looks.py drawn into the picture, or pool<r> (colours by role, colour_pool.py); each run on the same items")
@@ -187,7 +214,7 @@ p.add_argument("--n_background", type=int, default=None,
 p.add_argument("--font", default="seg", help="digits: seg (block digits of seven strokes) or a font of scene_lib.FONT_FILES (sans, mono, school, schoolit, thin)")
 p.add_argument("--apart", type=float, default=1.25, help="figure, odd, count: least distance between digits, in symbol sizes")
 p.add_argument("--step", type=float, default=2.2, help="figure: distance between neighbouring points of the figure, in symbol sizes")
-p.add_argument("--grid", type=int, default=None, help="path, shift, inout: the grid is --grid x --grid digits (default: path 7, shift and inout 9)")
+p.add_argument("--grid", type=int, default=None, help="grid tasks: the grid is --grid x --grid symbols (default: path and tally 7, the others 9)")
 p.add_argument("--jitter", type=int, default=3, help="path, shift, inout: every digit is moved by up to this many pixels")
 p.add_argument("--label", default="", help="added to the names of the result files (e.g. _v2t test items, _v2d dev items)")
 p.add_argument("--split", default="test", help="--model export: name of the split written (give --seed 0 for test, 1 for dev)")
@@ -197,10 +224,11 @@ p.add_argument("--thinking", action="store_true",
                help="leave the model's own thinking on (Qwen3.5 and later; the default switches it off). --max_new_tokens is then the thinking budget: "
                     "a reply whose thinking has not ended by then gets its thinking closed there and the model gives its answer (up to 24 more "
                     "tokens); the saved reply marks this with [budget]. The answer is read from the text after the thinking. Give the run a --label")
-p.add_argument("--prefill", default=None, choices=["P", "S"],
+p.add_argument("--prefill", default=None, choices=["P", "Q", "S"],
                help="with --thinking: the thinking is started with a first-person sentence and the model continues it (PREFILLS). P: 'I pick out "
                     "only the <target>s and write down where each of them is, once. ...' ending on the opened list 'The <target>s are at:'. "
-                    "S: the same instruction without the opened list")
+                    "Q: P with the symbols the question asks about (compose: the square's kind and the counted kind; trail: the four way "
+                    "points; any other task: P). S: the instruction of P without the opened list")
 p.add_argument("--batch_size", type=int, default=8)
 p.add_argument("--seed", type=int, default=0)
 args = p.parse_args()
@@ -214,9 +242,21 @@ for v_ in args.figure_variants:
 assert not args.open or (args.task == "figure" and not args.choice), "--open: figure without --choice"
 assert not args.inout_sides or args.task == "inout"
 assert not args.no_dead_ends or args.task == "path"
+args.grid = args.grid or (7 if args.task in ("path", "tally") else 9)
+assert args.task != "trail" or (args.set == "digits9" and 4 <= args.trail_points <= 6), "trail: digits only, 4 to 6 way points"
+assert args.task != "tally" or args.grid <= 7, "tally: at most seven rows (A to G)"
+ANSWERS_OF.update(compose=[str(k_) for k_ in range(args.compose_inside[0], args.compose_inside[1] + 1)],
+                  trail=[str(k_) for k_ in range((args.trail_points - 2) * (args.trail_points - 3) // 2 + 1)],          # 4 way points: 0 or 1 crossing
+                  tally=[str(k_ + 1) for k_ in range(args.grid)] if args.set == "letters" else list("ABCDEFG"[:args.grid]))
 ANSWERS = list(args.figures) if args.figures else SIDES5 if args.inout_sides else ANSWERS_OF[args.task]
 LAYOUT = "grid" if args.task in GRID_TASKS else "scattered"
-args.grid = args.grid or (7 if args.task == "path" else 9)
+_m, _w = ANSWERS_OF["tally"], [str(k_ + 1) for k_ in range(args.trail_points)]          # the marks of the rows (tally); the way points (trail)
+QUESTIONS["tally"] = ("The image shows a grid of small symbols, {t}s and {d}s. The rows are marked with the " + ("numbers" if args.set == "letters" else "letters")
+                      + " " + _m[0] + " to " + _m[-1] + " at both sides. Which row has the most {t}s? Answer with one "
+                      + ("number" if args.set == "letters" else "letter") + " only: " + ", ".join(_m[:-1]) + " or " + _m[-1] + ".")
+QUESTIONS["trail"] = ("The image shows a grid of small symbols. Most of them are {d}s, and there is one " + ", one ".join(_w[:-1]) + " and one " + _w[-1] + ". "
+                      "Go in straight lines from the 1 to the 2" + "".join(f", then to the {x}" for x in _w[2:]) + ". How many times does your route cross itself? "
+                      "Answer with a number.")
 
 
 # ---------------------------------------------------------------------------------------------------------------- items
@@ -328,10 +368,50 @@ def inout_plan(n, e=5):
     return zone, squares, fits, W, ring_at
 
 
+def point_to_line(q, a, b):
+    """Distance from the point q to the straight line piece a - b (cells as (row, column))."""
+    d0, d1 = b[0] - a[0], b[1] - a[1]
+    t = max(0.0, min(1.0, ((q[0] - a[0]) * d0 + (q[1] - a[1]) * d1) / (d0 * d0 + d1 * d1)))
+    return float(np.hypot(q[0] - a[0] - t * d0, q[1] - a[1] - t * d1))
+
+
+def lines_cross(a, b, c, d):
+    """The straight line pieces a - b and c - d: (do they cross inside both, how far along a - b, how far along c - d)."""
+    r0, r1, s0, s1 = b[0] - a[0], b[1] - a[1], d[0] - c[0], d[1] - c[1]
+    den = r0 * s1 - r1 * s0
+    if den == 0:
+        return False, None, None
+    t = ((c[0] - a[0]) * s1 - (c[1] - a[1]) * s0) / den
+    u = ((c[0] - a[0]) * r1 - (c[1] - a[1]) * r0) / den
+    return (0 < t < 1 and 0 < u < 1), t, u
+
+
+def trail_crossings(pts):
+    """trail: the route pts[0] -> pts[1] -> ...: (how often it crosses itself, is the picture clear). Clear: way points at least 2.5 cells
+    apart; a crossing lies in the middle 60% of both lines and every end of the two lines is at least one cell from the other line; two
+    lines that do not cross stay at least 1.5 cells apart; the route turns by at least 30 degrees away from the line it came along."""
+    m, n_cross, clear = len(pts), 0, True
+    clear &= all(np.hypot(pts[j][0] - pts[l][0], pts[j][1] - pts[l][1]) >= 2.5 for j in range(m) for l in range(j))
+    for j in range(m - 1):
+        for l in range(j + 2, m - 1):
+            a, b, c, d = pts[j], pts[j + 1], pts[l], pts[l + 1]
+            x, t, u = lines_cross(a, b, c, d)
+            ends = min(point_to_line(a, c, d), point_to_line(b, c, d), point_to_line(c, a, b), point_to_line(d, a, b))
+            n_cross += x
+            clear &= (0.2 <= t <= 0.8 and 0.2 <= u <= 0.8 and ends >= 1.0) if x else ends >= 1.5
+    for j in range(1, m - 1):          # the turn at way point j
+        v, w = (pts[j - 1][0] - pts[j][0], pts[j - 1][1] - pts[j][1]), (pts[j + 1][0] - pts[j][0], pts[j + 1][1] - pts[j][1])
+        clear &= float(np.degrees(np.arccos(np.clip((v[0] * w[0] + v[1] * w[1]) / (np.hypot(*v) * np.hypot(*w)), -1, 1)))) >= 30
+    return n_cross, bool(clear)
+
+
 def make_items():
     rng = np.random.RandomState(args.seed)
     plan = letter_plan() if args.set == "letters" else role_plan()
     items = []
+    if args.task == "compose":         # the kinds the counted symbol is drawn from: every other digit; letters: those of another colour in let14_syn
+        pool = sorted({x for pr in args.letter_pairs for x in pr.split("/")}) if args.set == "letters" else list("123456789")
+        shade = looks.LOOKS["let14_syn"] if args.set == "letters" else {x: x for x in pool}
     if args.task == "inout" and not args.inout_sides:
         zone, squares, fits, W, ring_at = inout_plan(args.grid)
     for i in range(args.n_items):
@@ -342,6 +422,39 @@ def make_items():
             start, exits, path, dead = make_path(rng, n, number % 3, not args.no_dead_ends)
             item.update(cells=sorted(path + dead), start_row=start, exit_rows=exits, path=path, dead_ends=dead,
                         jitter=rng.randint(-args.jitter, args.jitter + 1, size=(n, n, 2)).tolist())
+        elif args.task == "compose":           # the targets form the outline of a square (5 x 5); a third kind stands in single cells, some inside it
+            n, e, k = args.grid, 5, int(item["figure"])
+            others = [x for x in pool if shade[x] not in (shade[target], shade[distractor])]
+            counted = others[int(rng.randint(len(others)))]
+            a, b = int(rng.randint(0, n - e + 1)), int(rng.randint(0, n - e + 1))
+            ring = {(a + r, b + c) for r, c in outline("square", e)}
+            inner = [(a + r, b + c) for r in range(1, e - 1) for c in range(1, e - 1)]
+            outer = [(r, c) for r in range(n) for c in range(n) if not (a <= r < a + e and b <= c < b + e)]
+            total = int(rng.randint(max(args.compose_total[0], k), args.compose_total[1] + 1))          # the same range for every answer
+            ins = [inner[j] for j in rng.choice(len(inner), k, replace=False)]
+            out = [outer[j] for j in rng.choice(len(outer), total - k, replace=False)]
+            item.update(cells=sorted(ring), box=[a, b], counted=counted, placed=[[counted, r, c] for r, c in sorted(ins + out)],
+                        inside_cells=sorted(ins), jitter=rng.randint(-args.jitter, args.jitter + 1, size=(n, n, 2)).tolist())
+        elif args.task == "trail":             # the way points 1 ... m stand alone among one background digit; the route goes in straight lines
+            n, m, k = args.grid, args.trail_points, int(item["figure"])          # from the 1 to the 2, to the 3 ...
+            grounds = [x for x in "123456789" if int(x) > m]
+            ground = grounds[int(rng.randint(len(grounds)))]
+            for _ in range(200000):
+                pts = [(int(v) // n, int(v) % n) for v in rng.choice(n * n, m, replace=False)]
+                found, clear = trail_crossings(pts)
+                if clear and found == k:
+                    break
+            assert clear and found == k
+            item.update(target="1", distractor=ground, cells=[], placed=[[str(j + 1), r, c] for j, (r, c) in enumerate(pts)],
+                        jitter=rng.randint(-args.jitter, args.jitter + 1, size=(n, n, 2)).tolist())
+        elif args.task == "tally":             # the answer row holds top targets, every other row 1 .. top - 1 and at least one of them top - 1:
+            n, k = args.grid, number % args.grid          # the answer is decided by one symbol, so the rows have to be counted
+            top = int(rng.randint(args.tally_top[0], args.tally_top[1] + 1))
+            counts = [top if r == k else int(rng.randint(1, top)) for r in range(n)]
+            near = [r for r in range(n) if r != k]
+            counts[near[int(rng.randint(len(near)))]] = top - 1
+            cells = [(r, int(c)) for r in range(n) for c in rng.choice(n, counts[r], replace=False)]
+            item.update(cells=sorted(cells), row_counts=counts, jitter=rng.randint(-args.jitter, args.jitter + 1, size=(n, n, 2)).tolist())
         elif args.task == "shift":             # the outline of a figure (5 x 5 box) at a place from which it can move two cells in its direction
             n, e, by = args.grid, 5, 2
             kind = FIGURES[(number % 16) // 4]
@@ -436,18 +549,21 @@ def places(item, symbol, margin=14):
 
 
 def grid_xy(item, r, c, symbol):
-    """Grid tasks: top-left corner of the digit in grid cell (r, c). path: one more column on each side holds S and the exit
-    letters, and there is the same room above and below, so the picture stays square."""
-    side, shift = (args.grid + 2, 1) if args.task == "path" else (args.grid, 0)
+    """Grid tasks: top-left corner of the digit in grid cell (r, c). path, tally: one more column on each side holds the letters
+    (S and the exits; the marks of the rows), and there is the same room above and below, so the picture stays square."""
+    side, shift = (args.grid + 2, 1) if args.task in ("path", "tally") else (args.grid, 0)
     cell = 512 / side
     dx, dy = item["jitter"][r][c]
     return (c + shift) * cell + (cell - symbol) / 2 + dx, (r + shift) * cell + (cell - symbol) / 2 + dy
 
 
 def marks(item, symbol):
-    """path: the letters beside the grid, [text, x, y]: S left of the start row, A, B, C right of the exit rows (top to bottom)."""
+    """The letters beside the grid, [text, x, y]. path: S left of the start row, A, B, C right of the exit rows (top to bottom).
+    tally: every row carries its mark at the left and at the right."""
     cell = 512 / (args.grid + 2)
     at = lambda r, col: [col * cell + (cell - symbol) / 2, (r + 1) * cell + (cell - symbol) / 2]          # noqa: E731
+    if args.task == "tally":
+        return [[e] + at(r, col) for r, e in enumerate(ANSWERS) for col in (0, args.grid + 1)]
     return [["S"] + at(item["start_row"], 0)] + [[e] + at(r, args.grid + 1) for e, r in zip(EXITS, item["exit_rows"])]
 
 
@@ -463,7 +579,8 @@ def geometry(item, symbol, second=False):
     second: the second picture of a shift item (the group of targets at its new place)."""
     if args.task in GRID_TASKS:
         inside = {tuple(c) for c in item["cells2" if second else "cells"]}
-        return [[item["target"] if (r, c) in inside else item["distractor"]] + list(grid_xy(item, r, c, symbol))
+        own = {(r, c): d for d, r, c in item.get("placed", [])}          # compose, trail: symbols of further kinds in single cells
+        return [[own[(r, c)] if (r, c) in own else item["target"] if (r, c) in inside else item["distractor"]] + list(grid_xy(item, r, c, symbol))
                 for r in range(args.grid) for c in range(args.grid)]
     targets, others = places(item, symbol)
     return [[item["target"], x, y] for x, y in targets] + [[item["distractor"], x, y] for x, y in others]
@@ -480,16 +597,17 @@ def picture(item, symbol, second=False):
     else:
         colour = looks.LOOKS[scheme] if scheme else {}
     draw = Scenes(["1"], ["black"], size=symbol)
+    own = sorted({d for d, _, _ in item.get("placed", [])})          # compose, trail: the kinds that stand in single cells; always drawn
     tile = {d: draw.glyph(d, colour.get(d, "black")) if args.set == "letters" else draw.digit(d, colour.get(d, "black"), args.font)
-            for d in (item["target"], item["distractor"])}
+            for d in [item["target"], item["distractor"]] + own}
     img = Image.new("RGB", (512, 512), "white")
     symbols = geometry(item, symbol, second)
     if args.task not in GRID_TASKS:    # background digits first, the targets on top
         symbols = symbols[len(places(item, symbol)[0]):] + symbols[:len(places(item, symbol)[0])]
     for d, x, y in symbols:
-        if not (args.targets_only and d != item["target"]):
+        if not (args.targets_only and d != item["target"] and d not in own):
             img.paste(tile[d], (int(x), int(y)))
-    if args.task == "path":
+    if args.task in ("path", "tally"):
         for text, x, y in marks(item, symbol):
             img.paste(letter(text, symbol), (int(x), int(y)))
     return img
@@ -500,13 +618,27 @@ DIRECT = " Reply with the answer only, without any explanation." if args.answer_
 #   P  only the targets are listed, once, and the answer is taken from the list. The sentence ends on the opened list.
 #   S  the same instruction without the opened list: the model closes its thinking at once and answers (README.md, "Thinking with an injected
 #      first sentence"). Kept to show what the opened list does.
-PREFILLS = {"P": ("I pick out only the {t}s and write down where each of them is, once. Then I answer from these positions, without going over the picture a "
-                  "second time.\nThe {t}s are at:\n"),
+#   Q  P's list of the symbols the QUESTION needs: compose = the square's kind and the counted kind; trail = the four way points (P names
+#      the item's target only, which on compose leaves out the counted kind and on trail three of the four way points). A task without an
+#      entry takes P's sentence.
+P_TAIL = " Then I answer from these positions, without going over the picture a second time.\n"
+PREFILLS = {"P": "I pick out only the {t}s and write down where each of them is, once." + P_TAIL + "The {t}s are at:\n",
+            "Q": {"compose": "I pick out only the {t}s and the {q}s and write down where each of them is, once." + P_TAIL + "The {t}s are at:\n",
+                  "trail": "I pick out only the 1, the 2, the 3 and the 4 and write down where each of them is, once." + P_TAIL + "The 1 is at"},
             "S": "I will not write the symbols down one by one. I pick out only the {t}s, note where each of them is, and answer from their positions alone.\n"}
+assert not (args.prefill == "Q" and args.task == "trail" and args.trail_points != 4), "--prefill Q on trail names four way points"
+
+
+def named(i, key):
+    """A symbol of the item as the question writes it: 8, or "b" for a letter ('' when the item has none of this key)."""
+    return f'"{i[key]}"' if args.set == "letters" and i.get(key) else i.get(key, "")
 
 
 def prefill(i):
-    return PREFILLS[args.prefill].format(t=f'"{i["target"]}"' if args.set == "letters" else i["target"]) if args.prefill else ""
+    if not args.prefill:
+        return ""
+    text = PREFILLS[args.prefill]
+    return (text.get(args.task, PREFILLS["P"]) if isinstance(text, dict) else text).format(t=named(i, "target"), q=named(i, "counted"))
 
 
 IMAGES = (False, True) if args.task == "shift" else (False,)          # shift shows two pictures
@@ -520,12 +652,13 @@ def ask(i):
     if args.open:                      # the open question asks for the SHAPE ("What figure do the 8s form?" without the list of options is
         assert q.count(OPTIONS_SENTENCE) == 1 and q.count("What figure do the") == 1          # read as "which numeral")
         q = q.replace(OPTIONS_SENTENCE, "Answer with one word.").replace("What figure do the", "What shape do the")
-    return q.format(d=d, t=t)
+    return q.format(d=d, t=t, q=named(i, "counted"))
 
 
 def file_name():
     return (("" if args.task == "figure" else args.task + "_") + f"{args.set}_{LAYOUT}" + (f"_shapes{args.figures_name or len(args.figures)}" if args.figures else "")
-            + ("_open" if args.no_dead_ends else "") + ("_sides" if args.inout_sides else "") + (f"_{scheme}" if scheme else "")
+            + ("_open" if args.no_dead_ends else "") + ("_sides" if args.inout_sides else "")
+            + (f"_p{args.trail_points}" if args.task == "trail" and args.trail_points != 4 else "") + (f"_{scheme}" if scheme else "")
             + ("_targets_only" if args.targets_only else "") + args.label)
 
 
@@ -534,7 +667,9 @@ def said(reply):
     saved with every row; the numbers of the free-response form are judged by free_read.py."""
     if args.task == "path":
         return re.findall(r"\b([ABC])\b", reply)
-    if args.task == "count":
+    if args.task == "tally":
+        return re.findall(r"\b([1-7])\b" if args.set == "letters" else r"\b([A-G])\b", reply)
+    if args.task in ("count", "compose", "trail"):
         return re.findall(r"\d+", reply)
     reply = reply.lower().replace("upper", "top").replace("lower", "bottom")          # 'upper left', 'lower-right' -> top-left, bottom-right
     low = {a.lower(): a for a in ANSWERS}
@@ -572,6 +707,10 @@ if args.model == "export":
                                       "symbols_second": [[d, round(float(x), 1), round(float(y), 1)] for d, x, y in geometry(i, symbol, True)]}
                                      if args.task == "shift" else {}),
                                   **({"grid": args.grid, "single_target_cell": i["lone"]} if args.task == "inout" else {}),
+                                  **({"grid": args.grid, "target_cells": [list(c_) for c_ in i["cells"]],
+                                      **{k_: i[k_] for k_ in ("box", "counted", "placed", "inside_cells") if k_ in i}} if args.task in PLACED_TASKS else {}),
+                                  **({"marks": [[t_, round(x_, 1), round(y_, 1)] for t_, x_, y_ in marks(i, symbol)], "grid": args.grid,
+                                      "target_cells": [list(c_) for c_ in i["cells"]], "row_counts": dict(zip(ANSWERS, i["row_counts"]))} if args.task == "tally" else {}),
                                   **({"square_at": i["box"]} if args.inout_sides else {})})
     if rows_:
         with open(os.path.join(root_, "items.jsonl"), "w") as f_:

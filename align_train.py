@@ -29,6 +29,14 @@ The recipe in use (jobs/train.sbatch):
   --letter_fonts sans sans sans sans school mono thin schoolit (a separate adapter).
 --protect and --keep_drawn belong to an earlier recipe (ink directions left out of the target) and are not used by it.
 
+Two CONTROL runs of stage 1 (not part of the recipe): the same training with a teacher picture that carries no
+symbol -> colour association. They answer whether a gain comes from the association or from the training itself.
+  --teacher_random   every symbol of the teacher picture gets one of the mapping's colours at random, whatever the symbol
+  --teacher_one C    every symbol of the teacher picture gets one and the same colour (#rrggbb, or auto: of the mapping's
+                     nine colours the one whose token shift from the black picture is closest in size to that of the
+                     pictures with the association; saved in the adapter folder as teacher_one.json)
+The student pictures and the keep term are those of the recipe; the unit of the miss stays that of the association.
+
 Output: results/<model>/distil/adapter<tag>/  (use with SYN_ADAPTER / SYN_TAG in embedded.py, truth_test.py, general_bench.py)
 """
 import argparse
@@ -104,6 +112,14 @@ p.add_argument("--truth_same", action="store_true",
 p.add_argument("--keep_kinds", nargs="+", default=None, choices=["photo", "digits", "coded", "swapped", "shapes"],
                help="the kinds of the other pictures of the keep term, in turn. Default: photo, digits (photo with --ink_random), "
                     "coded with --keep_drawn (else photo), shapes")
+p.add_argument("--teacher_random", action="store_true",
+               help="CONTROL run: in the teacher pictures of the alignment term every symbol is drawn in one of the mapping's colours picked at "
+                    "random, whatever the symbol, so the target carries no association. Student pictures and keep term are unchanged")
+p.add_argument("--teacher_one", default=None,
+               help="CONTROL run: in the teacher pictures of the alignment term EVERY symbol is drawn in one and the same colour: a target that "
+                    "can be learned, but no colour difference between the kinds. A colour (#rrggbb), or 'auto': of the mapping's nine colours the "
+                    "one whose token shift from the black picture is closest in size to that of the pictures with the association, on the check "
+                    "scenes; the choice is saved in the adapter folder and reused on --resume")
 p.add_argument("--n_check", type=int, default=40)
 p.add_argument("--tag", default="")
 p.add_argument("--seed", type=int, default=1)
@@ -147,10 +163,14 @@ def random_ink(r):
         return "#%02x%02x%02x" % tuple(round(255 * c) for c in rgb)
 
 
+ONE = None          # --teacher_one: the colour of every symbol in the teacher pictures (set below, after the unit of the miss)
+
+
 def picture(sc, how):
     """how: plain (all symbols in the scene's one ink: black, or with --ink_random black or a random colour), coded (every
     symbol its own colour), swapped (every symbol the colour of another symbol, the same shift for the whole picture),
-    other (all symbols one unrelated colour)."""
+    other (all symbols one unrelated colour); the control teachers: one (every symbol the colour ONE), random (every
+    symbol one of the mapping's colours at random)."""
     placed, size, other = sc
     letters = placed[0][0] in LET
     plain_ink = "black"
@@ -166,7 +186,11 @@ def picture(sc, how):
         shift = random.Random(f"shift {placed[0]}").randint(1, 8) if how == "swapped" else 0
     img = Image.new("RGB", (512, 512), "white")
     for d, x, y in placed:
-        if how in ("coded", "swapped"):
+        if how == "one":
+            ink = ONE
+        elif how == "random":
+            ink = random.Random(f"teach {placed[0]} {d} {x} {y}").choice(LET_COLOURS if letters else [looks[g] for g in GREY_ORDER])
+        elif how in ("coded", "swapped"):
             ink = LET_COLOURS[(LET_COLOURS.index(LET[d]) + shift) % len(LET_COLOURS)] if letters else looks[GREY_ORDER[(GREY_ORDER.index(d) + shift) % 9]]
         else:
             ink = other if how == "other" else plain_ink
@@ -302,7 +326,10 @@ def batch(keys, other, held_out=False):
             return px, tokens(px)
     scenes = [scene(k) for k in keys]
     with torch.no_grad(), model.disable_adapter():
-        plain, coded = tokens(pixels([picture(s, "plain") for s in scenes])), tokens(pixels([picture(s, "coded") for s in scenes]))
+        plain, coded = tokens(pixels([picture(s, "plain") for s in scenes])), tokens(pixels([picture(s, TEACH) for s in scenes]))
+    if TEACH != "coded" and not os.path.exists(os.path.join(folder, "teacher_example_plain.png")):          # one set of pictures, to look at
+        for how in ("plain", TEACH, "coded"):
+            picture(scenes[0], how).save(os.path.join(folder, f"teacher_example_{how}.png"))
     return pixels([picture(s, "plain") for s in scenes]), plain + args.strength * look(coded - plain)
 
 
@@ -331,6 +358,26 @@ with torch.no_grad(), model.disable_adapter():
     scale = float(np.mean([float((look(tokens(pixels([picture(scene(f"check {k}"), "coded")])) - tokens(pixels([picture(scene(f"check {k}"), "plain")]))) ** 2).sum(-1).mean())
                            for k in range(args.n_check)]))
 print("unit of the miss (squared distance coded - plain per token):", scale, flush=True)
+assert not (args.teacher_random and args.teacher_one), "one control at a time"
+TEACH = "random" if args.teacher_random else "one" if args.teacher_one else "coded"          # the teacher picture of the alignment term
+if args.teacher_one:
+    one_file = os.path.join(folder, "teacher_one.json")
+    if args.teacher_one != "auto":
+        ONE = args.teacher_one
+    elif os.path.exists(one_file):
+        ONE = json.load(open(one_file))["colour"]
+    else:          # the mapping's colour whose shift from the black picture is closest in size to that of the pictures with the association (scale)
+        sizes = {}
+        with torch.no_grad(), model.disable_adapter():
+            for g in GREY_ORDER:
+                ONE = looks[g]
+                sizes[ONE] = float(np.mean([float((look(tokens(pixels([picture(scene(f"check {k}"), "one")])) - tokens(pixels([picture(scene(f"check {k}"), "plain")]))) ** 2).sum(-1).mean())
+                                            for k in range(args.n_check)]))
+        ONE = min(sizes, key=lambda c: abs(sizes[c] - scale))
+        json.dump({"colour": ONE, "sizes": sizes, "unit_of_the_miss": scale}, open(one_file, "w"), indent=1)
+        print("teacher_one, shift size per colour:", {c: round(v, 4) for c, v in sizes.items()}, flush=True)
+    args.teacher_one = ONE
+    print(f"teacher pictures: every symbol in {ONE}", flush=True)
 before = check("before training:")
 model.train()
 running, running_keep, running_along, running_truth = [], [], [], []

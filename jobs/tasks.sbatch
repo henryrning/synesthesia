@@ -1,9 +1,10 @@
 #!/bin/bash
-# The four tasks (data/README.md) on one model. Every reply is generated
+# The tasks (data/README.md) on one model, its thinking switched off. Every reply is generated
 # (at most 24 new tokens) and judged by free_read.py. Finished items are skipped, so the job can be submitted again.
 #   MODEL      model id (default Qwen/Qwen3.6-27B)
 #   T_SET      digits9 (default; 200 items per task) or letters (264 items: 22 ordered pairs x 12)
-#   T_TASKS    which tasks (figure count inout5 pathopen)
+#   T_TASKS    which tasks (default: figure path compose trail tally; the earlier set: count inout5 pathopen).
+#              trail has no letter version and is left out with T_SET=letters
 #   T_CONDS    for the unchanged model: black (the test pictures), drawn (T_SCHEME drawn), alone (targets only)
 #   T_SCHEME   what "drawn" draws: the mapping, default id9_basic for digits9 and let14_syn for letters
 #   T_FIGURES  figure: the shapes and their drawings (default: the six shapes in use, square triangle diamond cross circle rectangle
@@ -29,9 +30,14 @@ SET=${T_SET:-digits9}
 A=$PWD/results/${T_FROM:-${MODEL##*/}}/distil
 [ "${T_SPLIT:-dev}" = dev ] && S="--seed 1 --label _fd$T_LABEL" || S="--seed 0 --label _ft$T_LABEL"
 [ $SET = letters ] && { N=${T_N:-264}; CUE=${T_SCHEME:-let14_syn}; } || { N=${T_N:-200}; CUE=${T_SCHEME:-id9_basic}; }
-for task in ${T_TASKS:-figure count inout5 pathopen}; do
+for task in ${T_TASKS:-figure path compose trail tally}; do
+  [ $task = trail ] && [ $SET = letters ] && continue
   case $task in
     figure)   G="--open --figures ${T_FIGURES:-square triangle diamond cross circle rectangle --figure_variants rectangle=r31 diamond=dfill13 --figures_name 6h}";;
+    path)     G="--task path --grid 7";;
+    compose)  G="--task compose --grid 9";;
+    trail)    G="--task trail --grid 9";;
+    tally)    G="--task tally --grid 7";;
     count)    G="--task count";;
     inout5)   G="--task inout --grid 9 --inout_sides";;
     pathopen) G="--task path --grid 7 --no_dead_ends";;
