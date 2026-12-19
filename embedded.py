@@ -101,6 +101,7 @@ import numpy as np
 from PIL import Image, ImageDraw, ImageFont
 
 import colour_pool
+import colour_text
 import looks
 from common import FONT_BOLD, out_dir, save_json
 from scene_lib import Scenes
@@ -229,6 +230,9 @@ p.add_argument("--prefill", default=None, choices=["P", "Q", "S"],
                     "only the <target>s and write down where each of them is, once. ...' ending on the opened list 'The <target>s are at:'. "
                     "Q: P with the symbols the question asks about (compose: the square's kind and the counted kind; trail: the four way "
                     "points; any other task: P). S: the instruction of P without the opened list")
+p.add_argument("--preface", default=None, choices=["item", "all", "black", "same"],
+               help="the mapping written out before the question (colour_text.py; the baseline 'textual colour prompting'): item = the symbols of the "
+                    "item's picture, all = every symbol of the mapping; black, same: a reference and a control. Give the run a --label")
 p.add_argument("--batch_size", type=int, default=8)
 p.add_argument("--seed", type=int, default=0)
 args = p.parse_args()
@@ -655,6 +659,12 @@ def ask(i):
     return q.format(d=d, t=t, q=named(i, "counted"))
 
 
+def asked(i, symbol):
+    """The text of the request: the question, after the mapping in words when --preface is given (the kinds are those drawn in the picture)."""
+    q = ask(i) + DIRECT
+    return colour_text.with_preface(args.preface, args.set, [d for d, _, _ in geometry(i, symbol)], q) if args.preface else q
+
+
 def file_name():
     return (("" if args.task == "figure" else args.task + "_") + f"{args.set}_{LAYOUT}" + (f"_shapes{args.figures_name or len(args.figures)}" if args.figures else "")
             + ("_open" if args.no_dead_ends else "") + ("_sides" if args.inout_sides else "")
@@ -768,7 +778,7 @@ for scheme in (args.schemes or [None]):
             parts = [g[k:k + args.batch_size] for g in by_length.values() for k in range(0, len(g), args.batch_size)]
         for part in parts:
             chats = [[{"role": "user", "content": [*({"type": "image", "image": picture(i, symbol, b)} for b in IMAGES),
-                                                   {"type": "text", "text": ask(i) + DIRECT}]}] for i in part]
+                                                   {"type": "text", "text": asked(i, symbol)}]}] for i in part]
             inputs = processor.apply_chat_template(chats, add_generation_prompt=True, tokenize=True, return_dict=True, padding=True,
                                                    return_tensors="pt").to(model.device, dtype=torch.bfloat16)
             if args.prefill:

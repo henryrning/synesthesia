@@ -9,6 +9,8 @@
 #              Q = P naming the symbols the question asks about (compose, trail; P for the other tasks);
 #              inuse = the opening in use per task: P for figure, path and compose, Q for trail, none for tally;
 #              empty (default) = the model's own thinking
+#   T_PREFACE  item | all | black | same: the mapping in words before the question (embedded.py --preface, colour_text.py, README_preface.md);
+#              the label then ends with _preface-<T_PREFACE>
 #   T_SET      digits9 (default) or letters
 #   T_TASKS    which tasks (default: figure path compose trail tally; the earlier set: count inout5 pathopen).
 #              trail has no letter version and is left out with T_SET=letters
@@ -47,7 +49,7 @@ for task in ${T_TASKS:-figure path compose trail tally}; do
     pathopen) G="--task path --grid 7 --no_dead_ends";;
   esac
   G="$G --set $SET --n_items $N --seed 1 --symbols 48 --answer_only --thinking --max_new_tokens $B --first ${T_N:-100} --batch_size ${T_BATCH:-16}"
-  G="$G --label _think$B$T_PREFILL ${F:+--prefill $F}"
+  G="$G --label _think$B$T_PREFILL${T_PREFACE:+_preface-$T_PREFACE} ${T_PREFACE:+--preface $T_PREFACE} ${F:+--prefill $F}"
   for c in ${T_CONDS:-black}; do
     case $c in black) X="";; drawn) X="--schemes $CUE";; esac
     $PY embedded.py --model $MODEL $G $X
