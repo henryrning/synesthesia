@@ -7,3 +7,8 @@ export/
 general_data/
 results_smoke/
 benchmark/
+ft_data_v5/
+hf_release/
+fonts/*.ttf
+fonts/*.otf
+fonts/*.npz

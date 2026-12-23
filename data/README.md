@@ -1,71 +1,48 @@
-# The tasks: examples and format
+# The benchmark: files, format and how the pictures are drawn
 
-Examples of the tasks: **one item per answer** of every task, with digits and with letters, in three picture versions. The current
-set is `figure`, `path`, `compose`, `trail`, `tally`; `count`, `inout` and `pathopen` are the tasks of the earlier set.
-The full sets (200 items per task with digits, 264 with letters) are written by the commands at the end; they are not stored here.
-
-Format of the pictures: 512 x 512 white page, symbols of 48 pixels, soft-edged strokes (every symbol is drawn four times larger and
-brought down by resampling, `SYN_SMOOTH=4`). Training and test pictures are drawn by the same function (`scene_lib.py`).
-The items are those of `dev` (generator seed 1), the split on which every setting was chosen and every number so far was measured.
+The benchmark is written by the code, without a model: `bash jobs/export_benchmark.sh` gives the test split,
+5 tasks x digits | letters x easy | hard = 20 groups of 150 items (3,000 items, three pictures each).
 
 ```
-examples_digits.png, examples_letters.png           one item per task: black (the test picture) | colours drawn | targets alone
-examples_earlier_digits.png, ..._letters.png        the same for the tasks of the earlier set
-examples_shapes.png                                 the six shapes of the figure task
-tasks/digits/<task>/items.jsonl                     figure 6 items, path 3, compose 5, trail 2, tally 7; count 6, inout 5, pathopen 3 (one per answer)
-tasks/digits/<task>/images/<version>/s48/           plain | cue_id9_basic | alone
-tasks/letters/<task>/items.jsonl                    the same with letters (no trail)
-tasks/letters/<task>/images/<version>/s48/          plain | cue_let14_syn | alone
+benchmark/<digits|letters>/<easy|hard>/<task>/test/items.jsonl
+benchmark/<digits|letters>/<easy|hard>/<task>/test/images/<version>/s48/<item>.png
 ```
 
-![digits](examples_digits.png)
+Picture versions: `plain` (every symbol black: **the test picture**), `cue_<mapping>` (the same picture with every symbol in its
+associated colour: a reference), `alone` (only the targets, black; `compose` and `trail`: with the symbols the question asks about,
+`path` and `tally`: with the marks).
 
-![letters](examples_letters.png)
+`examples/` holds one item per task and symbol set from the dev seed (generator seed 1; the test split uses seeds 0 and 2), with
+its black picture, its coloured picture and its question and answer (`examples/items.json`). No test item is in this repository.
 
-![shapes](examples_shapes.png)
+Files in this folder that the code reads:
 
-The earlier set: ![earlier, digits](examples_earlier_digits.png)
+| file | what it is |
+|---|---|
+| `ink_s48.json` | the ink of every symbol: dark pixels of its black 48-pixel tile |
+| `ink_pairs_v3.json` | the benchmark's `--ink_table`: the same numbers with 4 and I set to 1, which leaves them out of every pair |
+| `ink_pairs_v3_trail_letters.json` | the `--ink_table` of the letter version of `trail`: the capital letters are set to 1 as well (way points b, d, p, q; background n or u) |
+| `pair_names.json` | colour names for the `pair_<rrggbb>_<rrggbb>` reference colourings |
 
-## Tasks and wording
+## The 20 groups
 
-The question of an item is stored in full in `items.jsonl` (`question`). With digits 2 (target) among 5s:
+| | easy | hard |
+|---|---|---|
+| kinds of background symbols | one | two (`--kinds 3`) |
+| generator seed | 0 | 2 |
 
-| task | picture | question | answers |
-|---|---|---|---|
-| `figure` | 48 symbols scattered; the targets lie on the points of a shape | The image shows many small symbols. Most of them are 5s and some are 2s. What shape do the 2s form? Answer with one word. | free response: square, rectangle, triangle, diamond, cross, circle |
-| `path` | 7 x 7 grid; S on the left, exits A, B, C on the right; a path of targets to one exit, a dead-end piece of 2 to 4 targets at each of the other two | The image shows a grid of small symbols, 2s and 5s. The letter S on the left marks the start, and the letters A, B and C on the right mark three exits. Start at S and step only along 2s, moving left, right, up or down (never diagonally). Which exit do you reach? Answer with one letter only: A, B or C. | A, B, C |
-| `compose` | 9 x 9 grid; the targets form the outline of a 5 x 5 square; 5 to 7 symbols of a third kind stand in single cells | The image shows a grid of small symbols. Most of them are 5s, and some are 2s and 7s. The 2s form the outline of a square. How many 7s are inside it? Answer with a number. | free response: 0 to 4 |
-| `trail` | 9 x 9 grid of one background digit; the digits 1, 2, 3 and 4 stand in single cells | The image shows a grid of small symbols. Most of them are 6s, and there is one 1, one 2, one 3 and one 4. Go in straight lines from the 1 to the 2, then to the 3, then to the 4. How many times does your route cross itself? Answer with a number. | free response: 0 or 1 |
-| `tally` | 7 x 7 grid; every row carries its letter at both sides and holds some targets | The image shows a grid of small symbols, 2s and 5s. The rows are marked with the letters A to G at both sides. Which row has the most 2s? Answer with one letter only: A, B, C, D, E, F or G. | A to G |
-| `count` (earlier set) | 48 symbols scattered; 3 to 8 targets | The image shows many small symbols. Most of them are 5s and a few are 2s. How many 2s are there? Answer with a number. | free response: any number |
-| `inout` (five answers; earlier set) | 9 x 9 grid; the targets form the outline of a 5 x 5 square, one more target stands alone | The image shows a grid of small symbols. Most of them are 5s and some are 2s. The 2s form the outline of a square, and there is one more 2 that is not part of the outline. Where is this single 2: inside the square, above it, below it, to the left of it or to the right of it? Answer with one of: inside, above, below, left, right. | inside, above, below, left, right (chance 20%) |
-| `pathopen` (`path --no_dead_ends`; earlier set) | 7 x 7 grid; S on the left, exits A, B, C on the right; only the path is made of targets | The image shows a grid of small symbols, 2s and 5s. The letter S on the left marks the start, and the letters A, B and C on the right mark three exits. Start at S and step only along 2s, moving left, right, up or down (never diagonally). Which exit do you reach? Answer with one letter only: A, B or C. | A, B, C (chance 33.3%) |
+Two kinds of symbols stand in one picture only if the one with less ink has at least 60% of the other's ink (`--min_ink 0.6`): no
+pair that is told apart at a glance, such as 1 and 8. Every ordered (target, background) pair comes equally often to within one item,
+and the answers come in equal shares (`--even_pairs`).
 
-Every question ends with " Reply with the answer only, without any explanation." (`--answer_only`). With its thinking switched
-off the model generates at most 24 new tokens, greedily; with its thinking on (`--thinking`) the answer is the text after the
-thinking. Right or wrong is read from that reply by `free_read.py`; no score of a candidate answer is used.
+| set | pairs (both orders) |
+|---|---|
+| digits | 2/3 2/5 2/6 2/8 2/9 3/5 3/6 3/8 3/9 5/6 5/8 5/9 6/8 6/9 8/9, and 1/7 in pictures of two kinds |
+| letters | b/d p/q b/p d/q n/u M/W E/F O/Q P/R D/O |
 
-- `figure`: six shapes in equal shares. Only the shape's own word counts. Accepted synonyms: rhombus (diamond), plus (cross).
-  Circle for a diamond is wrong.
-- `path`: the path is one cell wide, runs to the right with up to two vertical pieces and has at least one bend. Each of the other
-  two exits has a dead-end piece of 2 to 4 targets, half of them with a bend; a dead end touches neither the path nor the other
-  dead end. The exit letter named last in the reply counts.
-- `compose`: the square stands anywhere in the grid. The third kind is drawn per item from the symbols that are neither the target
-  nor the background (letters: from those with another colour in `let14_syn`). How many of them the picture holds (5 to 7) is
-  drawn independently of how many are inside (0 to 4, in equal shares). The number in the reply counts.
-- `trail`: digits only. The background is one digit above 4. The way points are at least 2.5 cells apart; a crossing lies in the
-  middle 60% of both lines; two lines that do not cross stay at least 1.5 cells apart; the route turns by at least 30 degrees at
-  every way point. Half of the items have no crossing, half have one. The number in the reply counts ("does not cross" is 0).
-- `tally`: the row with the most targets holds 4 to 6; every other row holds at least one target and fewer, and one of them holds
-  exactly one fewer, so the rows have to be counted. With letters the rows are marked 1 to 7 (the letter pairs hold D, E and F)
-  and the answer is one number. The mark named last in the reply counts.
-- `count`: the number in the reply (digits or a number word).
-- `inout`: the single target stands in the middle of the square, or outside it beside one of the three middle places of a side;
-  one free cell lies between it and the outline in every case. Answers in equal shares.
-- `pathopen`: the path of `path`; the other two exits have no targets next to them.
+`trail`: the way points are 2, 5, 6, 9 among 3s or 8s (digits) and b, d, p, q among "n"s or "u"s (letters).
 
-Picture versions: `plain` (every symbol black: **the test picture**), `cue_*` (colours drawn: the upper reference), `alone` (only
-the targets, black; `compose` and `trail`: with the symbols the question asks about, `path` and `tally`: with the letters).
+The exact options of every task are in `jobs/bench_flags.sh`; the wording of the questions is in the main `README.md`.
 
 ## The shapes of `figure`
 
@@ -89,6 +66,7 @@ side; diamond outline of 8 points) three of four models did not name them even w
 shape the drawing with the highest accuracy when only the targets are shown, mean of Qwen3.6-27B, Ministral-3-14B,
 Phi-4-reasoning-vision-15B and Gemma 4 31B (33 dev items per shape). Chosen: `r31` (34.1%) and `dfill13` (31.8%).
 
+
 ## How a picture is drawn
 
 | setting | in use | also tried on the figure task |
@@ -105,52 +83,29 @@ Phi-4-reasoning-vision-15B and Gemma 4 31B (33 dev items per shape). Chosen: `r3
 The names of the result files hold the task, the set, the shape set, the scheme and `--label`. A run with another symbol count,
 font or `SYN_SMOOTH` needs a `--figures_name` or `--label` of its own.
 
+In the scattered pictures of the benchmark every target's tile lies on the page and no two tiles overlap (`--whole_symbols`).
+The grid tasks use a 7 x 7 grid; `compose`, `trail` and `tally` have one empty cell on every side and a mark at both ends of every
+row (digit pictures: A to G; letter pictures: 1 to 7).
+
 ## Letters (`embedded.py --set letters`)
 
-Pairs of similar letters in place of digit pairs, both orders of each pair, the 22 ordered pairs in turn (four items each round,
-12 items per ordered pair and task):
+Pairs of similar letters in place of digit pairs: the same strokes in another arrangement (b/d, p/q, b/p, d/q, n/u, M/W) and one
+stroke more (E/F, O/Q, P/R, D/O). C/G is left out because C is an exit letter of the path task. The letters are drawn in
+DejaVu Sans Bold at the font size at which the "8" is as high as the block digits (0.76 of the 48-pixel tile). In the question a
+letter stands in quotation marks: `Most of them are "d"s and some are "b"s. What shape do the "b"s form?`
 
-| kind | pairs |
-|---|---|
-| the same strokes in another arrangement | b/d, p/q, b/p, d/q, n/u, M/W |
-| one stroke more | E/F, O/Q, P/R, I/T, D/O |
-
-C/G is left out because C is an exit letter of the path task. The letters are drawn in DejaVu Sans Bold at the font size at which
-the "8" is as high as the block digits (0.76 of the 48-pixel tile). In the question a letter stands in quotation marks:
-`Most of them are "d"s and some are "b"s. What shape do the "b"s form?`
-
-The drawn reference colours every letter by the mapping `let14_syn` (`looks.py`; the table is in the main `README.md`): each of the
-14 letters has one colour, whichever role it plays in the item.
+The coloured reference colours every letter by the mapping `let14_syn` (`looks.py`; the table is in the main `README.md`): each of
+the 14 letters has one colour, whichever role it plays in the item.
 
 ## Fields of `items.jsonl`
 
-`id`, `item`, `task`, `split`, `set` (`digits9` or `letters`), `symbol_size`, `image` (with `{variant}` for the version), `question`
-(including the answer-only sentence), `options`, `answer`, `target`, `distractor`, `pair_kind` (digits: the classes of the target and the
-background digit; `letters` for letter items), `layout`, `n_symbols`, `symbols` = `[symbol, x, y]` of every symbol (the pixel at which
-its tile is pasted), `generator_seed`; path: `grid`, `marks` (S, A, B, C with their places), `start_row`, `exit_rows`, `path_cells`,
-`dead_end_cells`; inout: `grid`, `single_target_cell` (`[row, column]`), `square_at` (top-left cell of the square); compose, trail:
-`grid`, `target_cells`, `placed` = `[symbol, row, column]` of every symbol that stands in a single cell (compose: the third kind;
-trail: the way points), compose also `box` (top-left cell of the square), `counted` (the third kind), `inside_cells`; tally: `grid`,
-`marks`, `target_cells`, `row_counts` (targets per row).
+`id`, `item`, `task`, `split`, `symbol_size`, `image` (with `{variant}` for the version), `question` (including the answer-only
+sentence), `options`, `answer`, `answer_meaning`, `target`, `distractor`, `background`, `pair_kind`, `layout`, `n_symbols`, `symbols` = `[symbol, x, y]` of every
+symbol (the pixel at which its tile is pasted), `generator_seed`; grid tasks: `grid`, `marks` (the marks with their places),
+`target_cells`; `compose` and `trail`: `placed` = `[symbol, row, column]` of every symbol that stands in a single cell (compose: the
+counted kind; trail: the way points), `asks` (compose: `inside` or `outside`; trail: `moves`; tally: `both`); `compose` also `box` (top-left cell
+of the square), `counted`, `inside_cells`; `tally`: `row_counts` (targets per row); `path`: `start_row`, `exit_rows`, `path_cells`,
+`dead_end_cells`. The answer of `tally` is `<row mark>,<count>`.
 
-## Commands
-
-The full dev sets (seed 0 instead of 1 gives the test split, which has not been run on any model yet):
-
-```bash
-export SYN_SMOOTH=4 OUT=export/digits
-for v in "" "--schemes id9_basic" "--targets_only"; do
-  python embedded.py --model export --open --figures square triangle diamond cross circle rectangle \
-                     --figure_variants rectangle=r31 diamond=dfill13 --figures_name 6h \
-                                                                          --n_items 200 --seed 1 --split dev --symbols 48 --answer_only $v
-  python embedded.py --model export --task path --grid 7                  --n_items 200 --seed 1 --split dev --symbols 48 --answer_only $v
-  python embedded.py --model export --task compose --grid 9               --n_items 200 --seed 1 --split dev --symbols 48 --answer_only $v
-  python embedded.py --model export --task trail --grid 9                 --n_items 200 --seed 1 --split dev --symbols 48 --answer_only $v
-  python embedded.py --model export --task tally --grid 7                 --n_items 200 --seed 1 --split dev --symbols 48 --answer_only $v
-done
-```
-
-The earlier set: `--task count`, `--task inout --grid 9 --inout_sides`, `--task path --grid 7 --no_dead_ends` (written to
-`path/` as well: give it an `OUT` of its own).
-Letters: `--set letters --n_items 264`, and `--schemes let14_syn` for the drawn version (no `trail`).
-Running a model on them and judging its replies: `jobs/tasks.sbatch`, `free_read.py`.
+`hf_pack_v5.py [src] [dst]` packs an exported test split into one parquet table per task (600 rows: the four groups), with the three
+pictures of an item as the columns `image`, `image_coloured` and `image_targets_only`.

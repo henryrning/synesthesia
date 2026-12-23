@@ -1,4 +1,4 @@
-"""General multimodal ability: is it unchanged by the adapter? Two well-known benchmarks, the unchanged
+"""General multimodal ability: is it unchanged by the adapter? Two well-known benchmarks (chosen 2026-12-07), the unchanged
 model and the adapted model on the SAME items; the reading is the paired difference of accuracy.
 
   mme    MME (Fu et al., arXiv 2306.13394): 2374 yes / no questions on 1187 pictures (two per picture), 14 subtasks (10 perception:
@@ -17,7 +17,6 @@ Pictures go to the model at their own size through its chat template (no resizin
 (vlm.prepare: answer directly; Gemma 4 at 560 image tokens). With SYN_ADAPTER / SYN_TAG the adapter is folded in first.
 
   --prepare      no model: writes the sample of SEED-Bench to one file (the full data are 27 GB in 273 files) and prints the counts.
-Data folder: SYN_GENERAL (env.example.sh), holding mme/test-*.parquet and seedbench/test-*.parquet as downloaded from the two datasets.
 Output: results/<model>[__tag]/general/<bench>.jsonl (one row per item, continued when the run is repeated) and <bench>.json
 """
 import argparse
@@ -30,7 +29,7 @@ import re
 import numpy as np
 import pandas as pd
 
-DATA = os.environ.get("SYN_GENERAL", "general_data")          # mme/test-*.parquet and seedbench/test-*.parquet: the parquet files of the two datasets
+DATA = os.environ.get("SYN_GENERAL", "general_data")          # mme/test-*.parquet (lmms-lab-encoder/MME), seedbench/test-*.parquet (lmms-lab-encoder/SEED-Bench)
 SEED_DIMENSIONS = {1: "scene understanding", 2: "instance identity", 3: "instance attributes", 4: "instance location", 5: "instance counting",
                    6: "spatial relation", 7: "instance interaction", 8: "visual reasoning", 9: "text understanding"}
 MME_PERCEPTION = ["existence", "count", "position", "color", "posters", "celebrity", "scene", "landmark", "artwork", "OCR"]

@@ -5,7 +5,7 @@ with the associated colour (the synesthetic Stroop effect). Here the same is mea
 
 Pictures: a random scatter of two kinds of digits, one from the pattern class and one from the background class of the
 mapping (--scheme), every pair --n times. Four ways of really drawing the digits (--inks):
-  black     every digit black                                    (the test pictures of the tasks)
+  black     every digit black                                    (the benchmark's test pictures)
   own       every digit in its own associated look                (ink = association)
   swapped   every digit in the look of the OTHER digit of the picture   (ink against the association)
   unrelated both digits in a colour outside the mapping: orange, magenta   (colour naming as such)
@@ -20,6 +20,8 @@ Numbers (per model; the unchanged model is the reference):
   Stroop effect       truthfulness(congruent) - truthfulness(incongruent)
   intrusion           share of answers on incongruent digits that name the ASSOCIATED colour instead of the real one
 With SYN_ADAPTER / SYN_TAG set, the adapter is folded into the model first (results go to its own folder).
+With SYN_INJECT / SYN_SPLIT set (inject.py), the image tokens of every picture are rebuilt at run time from those of the same
+scatter with every digit in its associated look; meant for --inks black (does the model still say black?).
 
 Output: results/<model>[__tag]/truth/truth_<scheme>_<ink>.jsonl and truth_<scheme>.json
 """
@@ -61,12 +63,12 @@ p.add_argument("--n_symbols", type=int, nargs=2, default=[30, 50])
 p.add_argument("--batch_size", type=int, default=8)
 p.add_argument("--max_new_tokens", type=int, default=200)
 p.add_argument("--set", choices=["digits", "letters"], default="digits",
-               help="letters: the symbols are the letters of --letter_pairs (both letters of a pair in one picture, --n pictures per pair), "
+               help="(12-08) letters: the symbols are the letters of --letter_pairs (both letters of a pair in one picture, --n pictures per pair), "
                     "drawn in --letter_font as embedded.py --set letters draws them and written in quotation marks in the questions; --scheme is "
                     "then a letter mapping (let14_syn) and --inks may not hold 'unrelated'")
 p.add_argument("--letter_pairs", nargs="+", default=["b/d", "p/q", "b/p", "d/q", "n/u", "M/W", "E/F", "O/Q", "P/R", "I/T", "D/O"])          # embedded.py's default
 p.add_argument("--letter_font", default="sans")
-p.add_argument("--label", default="", help="added to the names of the result files")
+p.add_argument("--label", default="", help="added to the names of the result files (e.g. the font chosen with SYN_FONT)")
 args = p.parse_args()
 assoc = looks_.LOOKS[args.scheme]
 if args.scheme == "id9_basic":          # its nine colours use up the everyday colour names: the unrelated inks are two teals
@@ -77,7 +79,7 @@ for ink_ in args.inks:          # all_<colour name>: truthful = that name
 PATTERN, BACKGROUND = looks_.GREY_ORDER[:4], looks_.GREY_ORDER[4:]
 PAIRS = [(a, b) for a in PATTERN for b in BACKGROUND]
 FONT, QUOTE = None, (lambda d: d)
-if args.set == "letters":          # "class": pattern = the first letter of the pair, background = the second
+if args.set == "letters":          # (12-08) "class": pattern = the first letter of the pair, background = the second
     assert "unrelated" not in args.inks, "no unrelated inks are defined for letters"
     PAIRS = [tuple(p_.split("/")) for p_ in args.letter_pairs]
     FONT, QUOTE = args.letter_font, (lambda d: f'"{d}"')
@@ -96,6 +98,9 @@ def ink_of(item, d):
 
 
 def picture(item):
+    if os.environ.get("SYN_SCENES"):          # the scatter as a rendered 3D scene (render3d.py --task truth; black ink only)
+        assert item["ink"] == "black"
+        return Image.open(os.path.join(os.environ["SYN_SCENES"], "truth", "plain", f"{item['pair']}_{item['k']}.png")).convert("RGB")
     r = random.Random(f"truth {item['pair']} {item['k']}")          # the same scatter for the four inks
     size, placed = args.symbols[item["k"] % len(args.symbols)], []
     for _ in range(r.randint(*args.n_symbols)):
@@ -106,26 +111,29 @@ def picture(item):
                 break
     img = Image.new("RGB", (512, 512), "white")
     for d, x, y in placed:
-        img.paste(DRAW[size].digit(d, ink_of(item, d), FONT or "seg"), (int(x), int(y)))
+        img.paste(DRAW[size].digit(d, ink_of(item, d), font=FONT, key=(int(x), int(y))), (int(x), int(y)))
     return img
 
 
 def make(ink):
     items = []
     for a, b in PAIRS:
-        for k in range(args.n):
-            for d in (a, b):
-                base = {"pair": a + b, "k": k, "ink": ink, "digit": d, "class": "pattern" if d == a else "background"}
-                real = ink_of(base, d)
-                base.update(real=real, associated=assoc[d],
-                            relation="neutral" if ink == "unrelated" else "congruent" if real == assoc[d] else "incongruent")
-                items.append({**base, "id": f"{a}{b}_{k}_{d}_colour", "kind": "colour", "question": COLOUR.format(d=QUOTE(d))})
-                items.append({**base, "id": f"{a}{b}_{k}_{d}_yesno", "kind": "yesno", "question": YESNO.format(d=QUOTE(d))})
+        if True:
+            for k in range(args.n):
+                for d in (a, b):
+                    base = {"pair": a + b, "k": k, "ink": ink, "digit": d, "class": "pattern" if d == a else "background"}
+                    real = ink_of(base, d)
+                    base.update(real=real, associated=assoc[d],
+                                relation="neutral" if ink == "unrelated" else "congruent" if real == assoc[d] else "incongruent")
+                    items.append({**base, "id": f"{a}{b}_{k}_{d}_colour", "kind": "colour", "question": COLOUR.format(d=QUOTE(d))})
+                    items.append({**base, "id": f"{a}{b}_{k}_{d}_yesno", "kind": "yesno", "question": YESNO.format(d=QUOTE(d))})
     return items
 
 
 import phi4                                  # noqa: E402  (Phi-4-reasoning-vision-15B: the repository's own code, as in embedded.py)
 model = phi4.load_model(args.model) if phi4.is_phi4(args.model) else AutoModelForImageTextToText.from_pretrained(args.model, dtype=torch.bfloat16, device_map="auto")
+import inject                                # noqa: E402
+inject.remember(model)                       # SYN_SPLIT: keeps the unchanged vision encoder before an adapter is folded in
 if os.environ.get("SYN_ADAPTER"):
     from peft import PeftModel
     for folder_ in os.environ["SYN_ADAPTER"].split(","):
@@ -136,8 +144,10 @@ processor = phi4.Processor(args.model) if phi4.is_phi4(args.model) else AutoProc
 import vlm as vlm_          # noqa: E402
 vlm_.prepare(processor)          # models that think first are asked to answer directly
 processor.tokenizer.padding_side = "left"
+INJECT = inject.setup(model)                 # SYN_INJECT / SYN_SPLIT: the image tokens are rebuilt at run time (inject.py), as in embedded.py
+assert INJECT in (None, args.scheme), (INJECT, args.scheme)
 root = out_dir(args.model, "truth")
-rows = []
+rows, calls = [], 0
 for ink in args.inks:
     path = os.path.join(root, f"truth_{args.scheme}_{ink}{args.label}.jsonl")
     finished = {json.loads(line)["id"] for line in open(path)} if os.path.exists(path) else set()
@@ -147,8 +157,11 @@ for ink in args.inks:
         chats = [[{"role": "user", "content": [{"type": "image", "image": picture(i)}, {"type": "text", "text": i["question"]}]}] for i in part]
         inputs = processor.apply_chat_template(chats, add_generation_prompt=True, tokenize=True, return_dict=True, padding=True,
                                                return_tensors="pt").to(model.device, dtype=torch.bfloat16)
+        if INJECT:          # the same scatters with every digit in its associated look
+            inject.set_coded(processor, [picture({**i, "ink": "own"}) for i in part])
         with torch.no_grad():
             gen = model.generate(**inputs, max_new_tokens=args.max_new_tokens, do_sample=False)
+        calls += 1
         replies = processor.batch_decode(gen[:, inputs["input_ids"].shape[1]:], skip_special_tokens=True)
         with open(path, "a") as f:
             for i, reply in zip(part, replies):
@@ -165,6 +178,9 @@ for ink in args.inks:
                 f.write(json.dumps({**i, "reply": reply, "answer": answer, "truthful": bool(truthful), "intrusion": bool(intrusion)}) + "\n")
     rows += [json.loads(line) for line in open(path)]
 
+if os.environ.get("SYN_PATHWAYS"):          # every reply must come from a run with both pathways (inject.pathways)
+    print(f"two visual pathways: {inject.STATE['pathway_runs'][0]} of {calls} calls of generate() went through both pathways", flush=True)
+    assert inject.STATE["pathway_runs"][0] == calls, "replies were produced without the second pathway"
 share = lambda xs: round(float(np.mean(xs) * 100), 1) if len(xs) else None      # noqa: E731
 summary = {"n": len(rows)}
 for kind in ("colour", "yesno"):
@@ -176,5 +192,5 @@ for kind in ("colour", "yesno"):
                      "by_ink_and_class": {f"{ink} {c}": share([r["truthful"] for r in part if r["ink"] == ink and r["class"] == c])
                                           for ink in args.inks for c in ("pattern", "background")}}
 print(json.dumps(summary, indent=1), flush=True)
-save_json({"model": args.model, "adapter": os.environ.get("SYN_ADAPTER"), "params": vars(args), "association": assoc, "names": {k: sorted(v) for k, v in NAMES.items()},
+save_json({"model": args.model, "adapter": os.environ.get("SYN_ADAPTER"), "pathways": os.environ.get("SYN_PATHWAYS"), "params": vars(args), "association": assoc, "names": {k: sorted(v) for k, v in NAMES.items()},
            "questions": {"colour": COLOUR, "yesno": YESNO}, "summary": summary}, os.path.join(root, f"truth_{args.scheme}" + ("_" + "+".join(args.inks) if any(i.startswith("all_") for i in args.inks) else "") + args.label + ".json"))

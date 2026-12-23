@@ -12,7 +12,7 @@
 #SBATCH --time=01:00:00
 #SBATCH --output=logs/%x-%j.out
 set -e
-cd ${SYN_ROOT:-$SLURM_SUBMIT_DIR}
+cd ${SYN_ROOT:-${SLURM_SUBMIT_DIR:-.}}
 source env.sh
 MODEL=${MODEL:-Qwen/Qwen3.6-27B}
 if [ -n "$T_TAG" ]; then export SYN_ADAPTER=$PWD/results/${T_FROM:-${MODEL##*/}}/distil/adapter$T_TAG SYN_TAG=distil$T_TAG; fi

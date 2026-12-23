@@ -1,12 +1,14 @@
-"""Colours by ROLE (--schemes pool<r> of embedded.py): the targets of an item get one colour of the pool and the background symbols
-another, whichever symbols they are. The ordered pair of colours is set by the item's number, so every colour meets every symbol and
-every other colour. Used to screen colours for a mapping: in a mapping every colour is tied to one symbol, so a colour's value cannot be told from
-its symbol's. The letter mapping let14_syn (looks.py) takes its colours from this pool.
+"""colour_pool.py (12-08): candidate colours for the digit -> colour mappings, screened by ROLE (two mappings of 1-9 will be run).
 
-POOL: the nine colours of id9_basic (looks.py), five more saturated hues from the gaps of the hue circle (teal, sky, lime, violet,
-coral) and four muted colours (lightgrey, tan, slate, olive). All have a contrast of at least 2.6 : 1 against the white page.
+Why by role: in a mapping every colour is tied to one digit, so a colour's value cannot be told from its digit's (purple = 1, the thinnest digit).
+Here the target digits of an item get one pool colour and the distractor digits another, whichever digits they are; the ordered pair of colours is
+set by the item's number, so every colour meets every digit and every other colour.
 
-pair(item id, replicate): the 306 ordered pairs in one fixed random order; replicate r uses the places 200 r + item id (mod 306).
+POOL: the nine colours of id9_basic (looks.py), five more saturated hues from the gaps of the hue circle (teal, sky, lime, violet, coral) and four
+muted colours (lightgrey, tan, slate, olive) - muted because grey is the best distractor colour of id9_basic (drawn gain 95% of the gain with the
+targets alone, log entry 294). All have contrast >= 2.6 : 1 against the white page (id9_basic's yellow: 2.7).
+
+pair(item id, replicate): the 306 ordered pairs in one fixed random order; replicate r of a 200-item task uses the places 200 r ... 200 r + 199 (mod 306).
 """
 import numpy as np
 

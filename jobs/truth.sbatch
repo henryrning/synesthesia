@@ -13,7 +13,7 @@
 #SBATCH --time=01:00:00
 #SBATCH --output=logs/%x-%j.out
 set -e
-cd ${SYN_ROOT:-$SLURM_SUBMIT_DIR}
+cd ${SYN_ROOT:-${SLURM_SUBMIT_DIR:-.}}
 source env.sh
 export SYN_SMOOTH=4
 MODEL=${MODEL:-Qwen/Qwen3.6-27B}

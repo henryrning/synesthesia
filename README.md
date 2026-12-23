@@ -28,47 +28,36 @@ Each digit from 1 to 9 has one colour, fixed by which digit it is, never by its 
 | 8 | orange | `#d95f02` |
 | 9 | pink | `#e6007e` |
 
-## The tasks
+## The benchmark
 
-Five tasks, each tested on its own. The test picture always shows symbols in one ink, black. Right or wrong is read from the reply
-the model writes (`free_read.py`), never from scores of candidate answers. `figure`, `compose` and `trail` are free response; `path`
-and `tally` list their answers in the question. Every question ends with "Reply with the answer only, without any explanation."
-The model's own thinking is left on (`embedded.py --thinking`, a budget of 1024 new tokens) and the answer is the text after it;
-with the thinking switched off at most 24 new tokens are generated. Examples with pictures and the full wording: `data/README.md`.
+Five tasks, each with digits and with letters, each at two levels: 20 groups of 150 items (3,000 items). The test picture always
+shows symbols in one ink, black, on a white 512 x 512 page; a symbol is 48 pixels high. Solving a task needs the places of the
+symbols of one kind among similar symbols of another kind. Right or wrong is read from the reply the model writes, never from
+scores of candidate answers. Every question ends with "Reply with the answer only, without any explanation."
 
-![examples](data/examples_digits.png)
+<table><tr>
+<td><img src="data/examples/digits_figure.png" width="170"><br><code>figure</code></td>
+<td><img src="data/examples/digits_path.png" width="170"><br><code>path</code></td>
+<td><img src="data/examples/digits_compose.png" width="170"><br><code>compose</code></td>
+<td><img src="data/examples/digits_trail.png" width="170"><br><code>trail</code></td>
+<td><img src="data/examples/digits_tally.png" width="170"><br><code>tally</code></td>
+</tr></table>
 
-| task | `embedded.py` | question (2s among 5s) | answers |
+| task | picture | question (digits) | answer |
 |---|---|---|---|
-| `figure` | `--open --figures ...` | What shape do the 2s form? Answer with one word. | free response; shapes square, rectangle, triangle, diamond, cross, circle |
-| `path` | `--task path --grid 7` | Start at S and step only along 2s ... Which exit do you reach? | A, B, C (chance 33.3%); each of the other two exits has a dead-end piece of 2 to 4 targets |
-| `compose` | `--task compose --grid 9` | The 2s form the outline of a square. How many 7s are inside it? Answer with a number. | free response; 0 to 4 of the 5 to 7 symbols of the third kind are inside |
-| `trail` | `--task trail --grid 9` | Go in straight lines from the 1 to the 2, then to the 3, then to the 4. How many times does your route cross itself? | free response; 0 or 1 |
-| `tally` | `--task tally --grid 7` | The rows are marked with the letters A to G at both sides. Which row has the most 2s? | A to G (chance 14.3%); another row holds exactly one fewer |
+| `figure` | a scatter of symbols | Most of them are 1s and some are 7s. What shape do the 7s form? Answer with one word. | free response; square, triangle, diamond, cross, circle, rectangle in equal shares; only the shape's own word counts |
+| `path` | a 7 x 7 grid; S at the left, the exits A, B, C at the right | Start at S and step only along 7s, moving left, right, up or down (never diagonally). Which exit do you reach? | A, B or C; each of the other two exits has a dead-end piece |
+| `compose` | a 7 x 7 grid with marked rows | The 6s form the outline of a square. How many 2s are inside it? Answer with a number. (60% of the items: outside it) | free response; inside 2 to 7, outside 3 to 8; counted symbols stand inside and outside in every picture |
+| `trail` | a 7 x 7 grid with marked rows | Most of them are 8s, and there is one 2, one 5, one 6 and one 9. Go from the 2 to the 5, then to the 6, then to the 9. Move one symbol at a time, left, right, up or down (never diagonally), and take the shortest way each time. How many moves do you make in all? | free response; 11 to 28 in the test split |
+| `tally` | a 7 x 7 grid with marked rows | Which row has the most 7s, and how many 7s are in that row? Answer with the row letter and then the count, separated by a comma. | row mark and count, such as `F,4`; right only when both are right |
 
-`count`, `inout5` and `pathopen` (the path without dead ends) are the tasks of the earlier set: `count` and `inout5` were replaced
-on 2026-12-12 (the unchanged model answers 95% of both right once it thinks), `pathopen` on 2026-12-13 by the path with dead ends. Their code, examples
-(`data/examples_earlier_digits.png`) and results stay: `T_TASKS="figure count inout5 pathopen"` for the job scripts,
-`TASKS="figure count inout5 pathopen"` for `free_read.py`.
-
-Every item also exists with the association drawn into the picture (`cue_<mapping>`) and with the targets alone (`alone`).
-These are reference points: what the association could give at best, and what the model can do when nothing is in the way.
-
-**Shapes of `figure`**: square, rectangle, triangle, diamond, cross, circle, in equal shares
-(`--figures square triangle diamond cross circle rectangle --figure_variants rectangle=r31 diamond=dfill13 --figures_name 6h`). Judging is strict: only the shape's own word counts (circle for a
-diamond is wrong, square for a rectangle is wrong). Square, rectangle, triangle and diamond are the four shapes of the published
-embedded-figures test (Ramachandran & Hubbard 2001; Ward et al. 2010); cross and circle are added. The drawings of the rectangle and
-the diamond, and every setting of how a picture is drawn (symbol size and number, stroke edges, font), are listed with
-the values tried in `data/README.md`.
-
-**Letters as the symbols** (`--set letters`). The same tasks with pairs of similar letters in place of digit pairs (`trail` has no
-letter version: its way points are the digits 1 to 4; the rows of `tally` are marked 1 to 7, because the letter pairs hold D, E and F), drawn in
-DejaVu Sans Bold at the height of the block digits: the same strokes in another arrangement (`b/d p/q b/p d/q n/u M/W`) and one
-stroke more (`E/F O/Q P/R I/T D/O`); both orders of each pair, 12 items per ordered pair (264 items per task). In the question
-a letter stands in quotation marks: `Most of them are "d"s and some are "b"s. What shape do the "b"s form?`
-The letters have a mapping of their own, `let14_syn` in `looks.py`: 14 letters, one colour each, taken from the colour matches of
-6588 synesthetes (Witthoft, Winawer & Eagleman 2015, PLoS ONE), each match brought to the nearest of the 18 colours of
-`colour_pool.py`; D, P and Q have the colours of d, p and q.
+**Levels.** `easy`: one kind of background symbol. `hard`: two kinds of background symbols (`--kinds 3`), other items.
+**Pairs.** Two kinds of symbols stand in one picture only if the one with less ink has at least 60% of the other's ink, so no pair is
+told apart at a glance; every ordered (target, background) pair comes equally often and the answers come in equal shares.
+**Letters.** Pairs of similar letters (b/d p/q b/p d/q n/u M/W E/F O/Q P/R D/O) in DejaVu Sans Bold; in the question a letter stands
+in quotation marks, and the rows are marked 1 to 7. The letters have a mapping of their own, `let14_syn` in `looks.py`: 14 letters,
+one colour each, taken from the colour matches of 6588 synesthetes (Witthoft, Winawer & Eagleman 2015, PLoS ONE), each match
+brought to the nearest of the 18 colours of `colour_pool.py`; D, P and Q have the colours of d, p and q.
 
 | letter | b | d | p | q | n | u | M | W | E | F | I | T | O | R |
 |---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|
@@ -76,6 +65,11 @@ The letters have a mapping of their own, `let14_syn` in `looks.py`: 14 letters, 
 | hex | `#0050e0` | `#8b4513` | `#008a00` | `#8000a0` | `#d95f02` | `#a0a0a0` | `#e6007e` | `#767676` | `#45a000` | `#8c6fe6` | `#b89b00` | `#008080` | `#2e9be6` | `#d60000` |
 
 Digits and letters are tested separately, and each model has two adapters, one per mapping.
+
+`bash jobs/export_benchmark.sh` writes the benchmark as files without a model: every item with its black picture (`plain`, the test
+picture), the same picture with the association drawn (`cue_<mapping>`) and the targets alone (`alone`); the last two are reference
+pictures. The options of every task are in `jobs/bench_flags.sh`; pairs, drawings, picture settings with the values tried, and the
+fields of an item are in `data/README.md`. No test item is kept in this repository: `data/examples/` holds one dev item per task.
 
 ## The method
 
@@ -89,52 +83,139 @@ test item or task is seen in training (`align_train.py`).
    URW Gothic Book or Century Schoolbook Italic (letters: DejaVu Sans Bold in 4 of 8).
 2. **Alignment term**. The wanted image tokens of such a picture are the unchanged model's image tokens of the same picture
    with every symbol drawn in its colour. The adapter is trained so that the single-ink picture gives them (squared error).
-3. **Keep term**. The tokens of other pictures are held at what the unchanged model gives: photographs, scenes of coloured
-   shapes, symbols really drawn in their colours, symbols drawn in the colours of other symbols.
-4. **Truthfulness term** (`--truth w --truth_same`). The single-ink pictures of the step are shown with a question about the
+3. **Keep term**. The tokens of other pictures are held at what the unchanged model gives: photographs (half of these
+   pictures), symbols really drawn in their colours, symbols drawn in the colours of other symbols.
+4. **Ink term** (`--truth w --truth_same`). The single-ink pictures of the step are shown with a question about the
    ink of one of their symbols. The adapted model's answer distribution at the first answer token is held to the unchanged
    model's (KL divergence); the gradient goes through the frozen language model into the vision adapter. The picture that
    is to be processed as coloured is the one whose real ink has to be named.
-5. **Recipe** (`jobs/train.sbatch`). Rank 32 on the attention and feed-forward layers of the vision encoder. Stage 1:
-   alignment and keep terms. Stage 2: 1000 more steps with the truthfulness term added (one step-size schedule over all
-   steps). Steps of stage 1 / all steps / weight `w`: Qwen3.6-27B 5500 / 6500 / 0.3; Phi-4-reasoning-vision-15B
-   7000 / 8000 / 3; Gemma 4 31B 3500 / 4500 / 0.3 (digits; its letters adapter is in training with `w` 1). `w` is set per model on the dev split: the model must still say black on
-   all-black pictures; among the weights that keep that, the one with the larger task gain. Digits and letters are trained
-   into two separate adapters with the same settings.
+5. **Recipe** (`jobs/train.sbatch`). LoRA on the attention and feed-forward layers of the vision encoder, alpha = 2 x rank,
+   4 pictures a step, learning rate 2e-4. Stage 1: alignment and keep terms. Stage 2: 1000 more steps with the ink term
+   added (one step-size schedule over all steps). Digits and letters are trained into two separate adapters with the same
+   settings.
 
-**Control runs** (`S_CONTROL=random` or `one` for `jobs/train.sbatch`; `align_train.py --teacher_random`, `--teacher_one auto`). Stage 1
-with a teacher picture that carries no association: every symbol in one of the mapping's colours picked at random, or every symbol
-in one and the same colour (of the nine colours the one whose token shift from the black picture is closest in size to that of the
-pictures with the association). The student pictures and the keep term are those of the recipe. A gain that such an adapter also
-shows comes from the training, not from the association.
+| model | steps of stage 1 | all steps | rank | keep weight | ink weight `w` | adapters (digits, letters) |
+|---|---|---|---|---|---|---|
+| Qwen3.6-27B | 7000 | 8000 | 32 | 1 | 1 | `_phs7kw1`, `_Lphs7kw1` |
+| Qwen3.5-4B | 3500 | 4500 | 64 | 1 | 1 | `_phr64w1`, `_Lphr64w1` |
+| Gemma 4 E4B | 7000 | 8000 | 32 | 1 | 3 | `_phs7kw3`, `_Lphs7kw3` |
+| InternVL3.5-8B | 7000 | 8000 | 32 | 1 | 30 | `_phs7kw30`, `_Lphs7kw30` |
+| InternVL3.5-2B | 3500 | 4500 | 32 | 0.3 | 30 | `_phk03w30`, `_Lphk03w30` |
+
+How the settings were chosen, per model, on dev items with letters (generator seed 1; the test split is not used). Stage 1: the
+shared recipe (3500 steps, rank 32, keep weight 1) against versions with one difference (7000 steps, rank 64, keep weight 0.3,
+learning rate 4e-4); a version is taken only if no task falls below the unchanged model, then by the mean accuracy of the five
+tasks. Ink weight: weights from 0.1 to 30; a weight passes when the adapted model names black on all-black pictures as often as
+the unchanged model (`truth_test.py`); the reported adapters use a passing weight.
 
 The loss of stage 2, with `z^` the adapted model's tokens of the single-ink picture, `z*` the wanted tokens and `x°` the
 other pictures:
 
-    L = (1/s) ||z^ - z*||^2  +  (1/s) ||f(x°) - f0(x°)||^2  +  w KL(p0 || p)
+    L = (1/s) ||z^ - z*||^2  +  k (1/s) ||f(x°) - f0(x°)||^2  +  w KL(p0 || p)
 
 `s` is not a setting: it is measured once per run (the mean squared distance between the unchanged model's tokens of the
 coloured and of the black picture), so that the first term is 1 before training and 0 when the picture is read as the
-coloured one. `w` is the weight of the truthfulness term.
+coloured one. `k` is the keep weight and `w` the ink weight.
 
-`vlm.py` holds what differs between model families: Gemma 3, Qwen2.5-VL, Qwen3.5 and later, Mistral 3 (Pixtral encoder),
-Gemma 4 31B and Phi-4-reasoning-vision-15B. Qwen3.5 and later, Mistral 3 and Gemma 4 need transformers 5. Phi-4 is not in
-the transformers library: `phi4.py` loads it with the two Python files of the model's own repository (`trust_remote_code`)
-and transformers 4.56. Gemma 3 12B and 27B share one vision encoder, so an adapter trained with 12B can be tested with 27B
-as it is (`T_FROM`).
+`vlm.py` holds what differs between model families (Qwen3.5 / 3.6, Gemma 4, InternVL 3.5; also Gemma 3, Qwen2.5-VL, Mistral 3,
+Llama 3.2 Vision, Phi-4-reasoning-vision). The five models above run with transformers 5 (`requirements.txt`).
+
+## Baselines
+
+- **Color hint** (`embedded.py --preface item`, `colour_text.py`). The unchanged model gets the black picture and the unchanged
+  question, and before the question the association of the picture's symbols written out in words. Nothing is trained.
+- **Task fine-tuning** (`task_ft.py`, `jobs/sft.sbatch`). One LoRA adapter per model, task and symbol set, on the language model
+  alone, trained with the task's answers on new items of the benchmark's generator (other seeds than dev and test); as many steps
+  and the same rank as the model's synesthesia adapter. It is tested with a direct answer (thinking off).
 
 ## Measuring
 
-- `embedded.py` runs the tasks on a model, with or without a trained adapter (`jobs/tasks.sbatch`). `free_read.py` judges the
-  generated replies and prints the accuracy on the black pictures, with the colours drawn, with the targets alone, and of each
-  adapted model, with the change against black and a paired 95% interval.
-- `truth_test.py` asks for the ink of a symbol (`jobs/truth.sbatch`): on all-black pictures, and on pictures whose symbols are drawn
-  in their own colours, in the other symbol's colour and (digits) in an unrelated colour. Two question forms: which colour, and
-  yes / no. `truth_table.py` prints "says black": the share of all-black pictures on which the model names black.
-- `general_bench.py` runs MME (all 2374 yes / no questions) and SEED-Bench (its part with one picture per question, 200 items per
-  dimension) on the unchanged and on the adapted model (`jobs/general.sbatch`). `general_table.py` prints the paired difference.
+A run is one **cell**: one model on the 150 black pictures of one group (`jobs/bench_cell.sh`). The model's own thinking is on,
+decoding is greedy, and the thinking may take up to 8,192 new tokens; a thinking that has not ended by then is closed there and the
+model gives its answer. The unchanged model and the model with its adapter answer the same items.
 
-## The current task set (dev split, 2026-12-13)
+| reader | what it prints |
+|---|---|
+| `bench_gain5.py <model folder> <digit tag> <letter tag>` | per task and group: accuracy of the unchanged model → with the adapter and the change in points; task means and the mean of the five tasks with paired 95% bootstrap intervals; thinking tokens per item |
+| `bench_gain5a.py ...` | the same from the cells whose answers were generated again to the model's own end (`AGAIN=1`); used for InternVL3.5-2B, whose first answer line often goes on thinking |
+| `bench_preface.py <model folder> [digit tag] [letter tag]` | the color hint against the unchanged model, the adapter beside it |
+| `bench_ft.py <model folder> <digit tag> <letter tag>` | unchanged model, synesthesia adapter and task fine-tuning side by side |
+| `paper_table.py [--tex file]` | the rows of the paper's main table for the five models; a number appears only when every group it averages is complete |
+| `truth_test.py`, `truth_table.py` | the ink questions (`jobs/truth.sbatch`): on all-black pictures and on pictures whose symbols are really coloured; "says black" is the share of all-black pictures on which the model names black |
+| `general_bench.py`, `general_table.py` | MME and SEED-Bench on the unchanged and on the adapted model (`jobs/general.sbatch`), paired difference |
+
+`<model folder>` is the last part of the model id (`Qwen3.6-27B`, `Qwen3.5-4B`, `gemma-4-E4B-it`, `InternVL3_5-8B-HF`,
+`InternVL3_5-2B-HF`); a tag is the adapter's name in the table above.
+
+## Running
+
+```bash
+pip install -r requirements.txt                   # Python 3.11; fonts: fonts/README.md
+cp env.example.sh env.sh                          # fill in, then:
+source env.sh
+bash jobs/export_benchmark.sh                     # the benchmark as files (no model, no GPU) -> benchmark/
+```
+
+One model from training to the table (model ids: `Qwen/Qwen3.6-27B`, `Qwen/Qwen3.5-4B`, `google/gemma-4-E4B-it`,
+`OpenGVLab/InternVL3_5-8B-HF`, `OpenGVLab/InternVL3_5-2B-HF`):
+
+```bash
+export MODEL=Qwen/Qwen3.5-4B
+sbatch --export=ALL jobs/train.sbatch                                        # digits adapter  -> results/Qwen3.5-4B/distil/adapter_phr64w1
+S_LETTERS=1 sbatch --export=ALL jobs/train.sbatch                            # letters adapter -> results/Qwen3.5-4B/distil/adapter_Lphr64w1
+sbatch --export=ALL jobs/bench.sbatch                                        # the 20 groups: unchanged model and adapters
+python bench_gain5.py Qwen3.5-4B _phr64w1 _Lphr64w1
+
+bash jobs/bench_cell.sh $MODEL tally letters easy                            # one cell without Slurm: the unchanged model
+bash jobs/bench_cell.sh $MODEL tally letters easy ours _Lphr64w1             # the same group with the letters adapter
+DRY=1 bash jobs/bench_cell.sh $MODEL tally letters easy ours _Lphr64w1       # only print the options given to embedded.py
+
+B_KINDS=hint sbatch --export=ALL jobs/bench.sbatch                           # baseline: color hint
+python bench_preface.py Qwen3.5-4B _phr64w1 _Lphr64w1
+F_TASK=tally F_SET=letters sbatch --export=ALL jobs/sft.sbatch               # baseline: task fine-tuning, one task and symbol set
+python bench_ft.py Qwen3.5-4B _phr64w1 _Lphr64w1
+
+T_TAG=_phr64w1 sbatch --export=ALL jobs/truth.sbatch                         # says black, digits adapter (without T_TAG: the unchanged model)
+T_SET=letters T_TAG=_Lphr64w1 sbatch --export=ALL jobs/truth.sbatch
+python truth_table.py
+```
+
+The jobs ask for one GPU and one hour, and continue where they stopped when submitted again: training keeps a checkpoint every
+50 steps, a cell keeps its rows and the tokens of unfinished thinkings. `jobs/until_done.sh <done file> <partition> <max> <job>`
+submits a job again until its done file exists (`S_DONE`, `B_DONE`, `F_DONE`, `T_DONE` name that file). Cells of the models up to
+8B run 100 rows a batch; Qwen3.6-27B runs 32 rows a batch on one 141-GB card (`BS` changes it). InternVL3.5-2B: after its cells
+are complete, `AGAIN=1 sbatch --export=ALL jobs/bench.sbatch` generates the answers again, read with `bench_gain5a.py`.
+
+## Files
+
+| file | what it is |
+|---|---|
+| `looks.py` | the mappings: `id9_basic` (digits), `let14_syn` (letters) |
+| `embedded.py` | the benchmark: items, pictures, export, and running a model on them |
+| `align_train.py`, `train_scenes.py`, `text_scenes.py` | training of the vision adapter; its training pictures |
+| `task_ft.py` | the task fine-tuning baseline |
+| `colour_text.py` | the color hint baseline: the association in words |
+| `bench_gain5.py`, `bench_gain5a.py`, `bench_preface.py`, `bench_ft.py`, `paper_table.py`, `free_read.py` | judging the generated replies; the result tables |
+| `truth_test.py`, `truth_table.py` | the ink questions; says black |
+| `general_bench.py`, `general_table.py` | MME and SEED-Bench, unchanged against adapted model |
+| `hf_pack_v5.py` | packs an exported benchmark into parquet tables |
+| `vlm.py`, `phi4.py`, `inject.py` | what differs between model families; the loader of Phi-4; a run-time test used by `embedded.py` |
+| `scene_lib.py`, `colour_pool.py`, `common.py` | drawing, the 18 colours the letter mapping is chosen from, shared helpers |
+| `jobs/` | `bench_flags.sh` (the options of every task), `bench_cell.sh`, `export_benchmark.sh`; Slurm jobs `train`, `bench`, `sft`, `truth`, `general`; `until_done.sh` |
+| `data/` | ink tables read by the code, one dev example per task, the format of the benchmark's files (`data/README.md`) |
+| `fonts/` | which font files the pictures need (`fonts/README.md`) |
+| `reasoning_traces/` | the thinking text of Qwen3.6-27B on the task set of 2026-12-09 (`reasoning_traces/README.md`) |
+
+The Python files are the working code of the project: comments carry the dates of decisions and name scripts of the working
+folder (`logs/...`) that are not part of this repository; options of earlier task versions are still in `embedded.py`.
+
+## Earlier results
+
+The sections below were measured with the pipeline and the task sets of 2026-12-09 to 2026-12-13 (thinking budget 1024, other
+questions for `compose`, `trail` and `tally`, earlier adapters). Their code, job scripts (`jobs/tasks.sbatch`,
+`jobs/thinking.sbatch`) and example items are at commit `0330e0b`; the commands in these sections run there.
+
+### Task set of 2026-12-13 (dev split)
 
 Qwen3.6-27B on pictures in which every symbol is black, the first 100 dev items of each task: the unchanged model → the same model
 with its trained vision adapter (digits `adapterT0.3`, letters `adapter_LT0.3`), and the paired change in points with a 95% bootstrap
@@ -175,7 +256,7 @@ LABEL=_think1024 python free_read.py Qwen3.6-27B adapter=Qwen3.6-27B__distilT0.3
 LABEL=_think1024inuse python free_read.py Qwen3.6-27B adapter=Qwen3.6-27B__distilT0.3
 ```
 
-## Results of the earlier task set, thinking off (dev split, 2026-12-09)
+### Task set of 2026-12-09, thinking off (dev split)
 
 The four tasks of the earlier set (`figure`, `count`, `inout5`, `pathopen`) on pictures in which every symbol is black: the unchanged model, then the same model
 with its trained vision adapter. Each model has two adapters, one for digits (mapping `id9_basic`) and one for letters (mapping
@@ -228,7 +309,7 @@ interval. MME: all 2374 yes / no questions. SEED-Bench: 1582 questions with one 
 
 <!-- injected first sentence -->
 
-## Thinking with an injected first sentence (earlier task set, dev split, 2026-12-12)
+### Thinking with an injected first sentence (task set of 2026-12-09, dev split, 2026-12-12)
 
 The tables of 2026-12-09 are measured with the model's own thinking switched off. With it on (`embedded.py --thinking`), Qwen3.6-27B starts a grid item by copying the picture into text, row by row, and then works on its copy: with the digits adapter, 97% of its thinkings on `inout5` and 97% on `pathopen` hold at least five full rows of the grid, and 97% / 100% have not ended after 1024 new tokens. `--prefill P` writes the first sentence of the thinking for the model. The tokens of
 
@@ -268,51 +349,3 @@ LABEL=_think1024P python free_read.py Qwen3.6-27B adapter=Qwen3.6-27B__distilT0.
 ```
 
 <!-- end of the injected first sentence -->
-
-## Running
-
-```bash
-cp env.example.sh env.sh        # fill in, then:
-source env.sh
-```
-
-```bash
-T_CONDS="black drawn alone" sbatch --export=ALL jobs/tasks.sbatch                    # the unchanged model on the tasks, digits, thinking off
-T_SET=letters T_CONDS="black drawn alone" sbatch --export=ALL jobs/tasks.sbatch      # the same with letters
-sbatch jobs/train.sbatch                                                             # the digits adapter of Qwen3.6-27B -> adapterT0.3
-S_LETTERS=1 S_TAG=_L sbatch --export=ALL jobs/train.sbatch                           # its letters adapter -> adapter_LT0.3
-T_TAGS=T0.3 sbatch --export=ALL jobs/tasks.sbatch                                    # the tasks with the digits adapter, black pictures
-T_TAGS=T0.3 sbatch --export=ALL jobs/thinking.sbatch                                 # the same with the model's thinking on (T_PREFILL=inuse: with the opening)
-S_CONTROL=one S_TAG=_c sbatch --export=ALL jobs/train.sbatch                         # a control adapter: one colour for every symbol -> adapter_cO
-T_SET=letters T_TAGS=_LT0.3 sbatch --export=ALL jobs/tasks.sbatch                    # the letters adapter on the letter tasks
-sbatch jobs/truth.sbatch; T_TAG=T0.3 sbatch --export=ALL jobs/truth.sbatch           # says black: unchanged model, digits adapter
-T_SET=letters sbatch --export=ALL jobs/truth.sbatch; T_SET=letters T_TAG=_LT0.3 sbatch --export=ALL jobs/truth.sbatch
-sbatch jobs/general.sbatch; T_TAG=T0.3 sbatch --export=ALL jobs/general.sbatch       # MME and SEED-Bench
-LABEL=_fd python free_read.py Qwen3.6-27B
-SET=letters LABEL=_fd python free_read.py Qwen3.6-27B
-python truth_table.py
-python general_table.py Qwen3.6-27B T0.3 _LT0.3
-```
-
-Other models and their settings: `MODEL=microsoft/Phi-4-reasoning-vision-15B S_ALIGN=7000 S_TOTAL=8000 S_TRUTH=3`,
-`MODEL=unsloth/gemma-4-31B-it S_ALIGN=3500 S_TOTAL=4500 S_TRUTH=0.3` (`jobs/train.sbatch` has the list).
-
-The 1 h jobs continue where they stopped when submitted again; `jobs/until_done.sh` does that until a done file exists.
-Dev items (`T_SPLIT=dev`, generator seed 1) are for choosing settings; test items (seed 0) are for reporting.
-The job scripts run the current task set; `T_TASKS="figure count inout5 pathopen"` (and `TASKS=...` for `free_read.py`) gives the earlier one.
-
-## Files
-
-| file | what it is |
-|---|---|
-| `looks.py` | the mappings: `id9_basic` (digits), `let14_syn` (letters) |
-| `embedded.py` | the tasks: items, pictures, export, and running a model on them, with its thinking off or on (`--thinking`, `--prefill`) |
-| `free_read.py` | judging the generated replies; the result table of the tasks |
-| `align_train.py` | training of the vision adapter |
-| `truth_test.py`, `truth_table.py` | the ink questions; says black |
-| `general_bench.py`, `general_table.py` | MME and SEED-Bench, unchanged against adapted model |
-| `vlm.py`, `phi4.py` | what differs between model families; the loader of Phi-4 |
-| `scene_lib.py`, `colour_pool.py`, `common.py` | drawing, the 18 colours the letter mapping is chosen from, shared helpers |
-| `jobs/` | Slurm job scripts: `train`, `tasks`, `thinking`, `truth`, `general`; `until_done.sh` |
-| `data/` | examples of the tasks with digits and with letters, with their pictures, and the commands that write the full sets (`data/README.md`) |
-| `reasoning_traces/` | the thinking text of Qwen3.6-27B, thinking on, for the four tasks of the earlier set and the ink questions: unchanged model on black and on coloured pictures, adapters on black pictures (`reasoning_traces/README.md`) |

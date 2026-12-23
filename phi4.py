@@ -10,7 +10,7 @@ access besides reading the weights). What differs from the other models and is h
 - prompt: the picture is the text "<image>" in the user turn ("<image>\\n" + question, as in the repository's
   sample_inference.py); the processor has no chat template of its own, the tokenizer's is used;
 - reasoning off: the model starts its reply with "<nothink>" or "<think>". "<nothink>" is appended after the
-  assistant header, so the next token is the first token of the answer;
+  assistant header, so the next token is the first token of the answer (decision of 2026-12-07: reasoning off);
 - padding: on the left, in the prompt and in the model (config.tokenizer_padding_side), so the last position is the
   reply's first token for every row of a batch;
 - decoding: the repository's generation defaults sample (temperature 0.8); they are set to greedy.
@@ -45,10 +45,10 @@ def load_model(model_id, **kw):
     model.config.tokenizer_padding_side = "left"
     g = model.generation_config
     g.do_sample, g.temperature, g.top_p = False, None, None
-    # generate() counts the prompt with ONE place per picture (cache_position), while the sequence the language model reads holds the picture's
-    # tokens (1024 for a 512 x 512 picture). The repository's forward hands that count on; with transformers 4.56 a batch that has padding then gets
-    # an attention mask of the prompt's size, not the sequence's (error "expanded size ..."). Without the count the language model counts the
-    # sequence itself (as it already does in a plain forward call, whose results do not change).
+    # (12-07 22:11) generate() counts the prompt with ONE place per picture (cache_position), while the sequence the language model reads holds the
+    # picture's tokens (1024 for a 512 x 512 picture). The repository's forward hands that count on; with transformers 4.56 a batch that has padding then
+    # gets an attention mask of the prompt's size, not the sequence's (error "expanded size ... 1465 ... 442"; found by logs/phi4_train_check.py, job
+    # 25087728). Without the count the language model counts the sequence itself (as it already does in a plain forward call, whose results do not change).
     import functools
     forward = model.forward
 

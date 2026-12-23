@@ -1,0 +1,122 @@
+[
+ {
+  "task": "figure",
+  "symbol_set": "digits",
+  "level": "easy",
+  "split": "dev",
+  "generator_seed": 1,
+  "id": "figure_dev_0000_s48",
+  "image": "digits_figure.png",
+  "image_coloured": "digits_figure_coloured.png",
+  "question": "The image shows many small symbols. Most of them are 6s and some are 3s. What shape do the 3s form? Answer with one word. Reply with the answer only, without any explanation.",
+  "answer": "triangle"
+ },
+ {
+  "task": "path",
+  "symbol_set": "digits",
+  "level": "easy",
+  "split": "dev",
+  "generator_seed": 1,
+  "id": "path_dev_0000_s48",
+  "image": "digits_path.png",
+  "image_coloured": "digits_path_coloured.png",
+  "question": "The image shows a grid of small symbols, 3s and 6s. The letter S on the left marks the start, and the letters A, B and C on the right mark three exits. Start at S and step only along 3s, moving left, right, up or down (never diagonally). Which exit do you reach? Answer with one letter only: A, B or C. Reply with the answer only, without any explanation.",
+  "answer": "B"
+ },
+ {
+  "task": "compose",
+  "symbol_set": "digits",
+  "level": "easy",
+  "split": "dev",
+  "generator_seed": 1,
+  "id": "compose_dev_0000_s48",
+  "image": "digits_compose.png",
+  "image_coloured": "digits_compose_coloured.png",
+  "question": "The image shows a grid of small symbols. Most of them are 2s, and some are 3s and 6s. The rows are marked with the letters A to G at both sides. The 3s form the outline of a square. How many 6s are inside it? Answer with a number. Reply with the answer only, without any explanation.",
+  "answer": "2"
+ },
+ {
+  "task": "trail",
+  "symbol_set": "digits",
+  "level": "easy",
+  "split": "dev",
+  "generator_seed": 1,
+  "id": "trail_dev_0000_s48",
+  "image": "digits_trail.png",
+  "image_coloured": "digits_trail_coloured.png",
+  "question": "The image shows a grid of small symbols. Most of them are 8s, and there is one 2, one 5, one 6 and one 9. The rows are marked with the letters A to G at both sides. Go from the 2 to the 5, then to the 6, then to the 9. Move one symbol at a time, left, right, up or down (never diagonally), and take the shortest way each time. How many moves do you make in all? Answer with a number. Reply with the answer only, without any explanation.",
+  "answer": "18"
+ },
+ {
+  "task": "tally",
+  "symbol_set": "digits",
+  "level": "easy",
+  "split": "dev",
+  "generator_seed": 1,
+  "id": "tally_dev_0000_s48",
+  "image": "digits_tally.png",
+  "image_coloured": "digits_tally_coloured.png",
+  "question": "The image shows a grid of small symbols, 3s and 6s. The rows are marked with the letters A to G at both sides. Which row has the most 3s, and how many 3s are in that row? Answer with the row letter and then the count, separated by a comma. Reply with the answer only, without any explanation.",
+  "answer": "E,5"
+ },
+ {
+  "task": "figure",
+  "symbol_set": "letters",
+  "level": "easy",
+  "split": "dev",
+  "generator_seed": 1,
+  "id": "figure_dev_0000_s48",
+  "image": "letters_figure.png",
+  "image_coloured": "letters_figure_coloured.png",
+  "question": "The image shows many small symbols. Most of them are \"q\"s and some are \"p\"s. What shape do the \"p\"s form? Answer with one word. Reply with the answer only, without any explanation.",
+  "answer": "square"
+ },
+ {
+  "task": "path",
+  "symbol_set": "letters",
+  "level": "easy",
+  "split": "dev",
+  "generator_seed": 1,
+  "id": "path_dev_0000_s48",
+  "image": "letters_path.png",
+  "image_coloured": "letters_path_coloured.png",
+  "question": "The image shows a grid of small symbols, \"p\"s and \"q\"s. The letter S on the left marks the start, and the letters A, B and C on the right mark three exits. Start at S and step only along \"p\"s, moving left, right, up or down (never diagonally). Which exit do you reach? Answer with one letter only: A, B or C. Reply with the answer only, without any explanation.",
+  "answer": "A"
+ },
+ {
+  "task": "compose",
+  "symbol_set": "letters",
+  "level": "easy",
+  "split": "dev",
+  "generator_seed": 1,
+  "id": "compose_dev_0000_s48",
+  "image": "letters_compose.png",
+  "image_coloured": "letters_compose_coloured.png",
+  "question": "The image shows a grid of small symbols. Most of them are \"q\"s, and some are \"p\"s and \"R\"s. The rows are marked with the numbers 1 to 7 at both sides. The \"p\"s form the outline of a square. How many \"R\"s are inside it? Answer with a number. Reply with the answer only, without any explanation.",
+  "answer": "2"
+ },
+ {
+  "task": "trail",
+  "symbol_set": "letters",
+  "level": "easy",
+  "split": "dev",
+  "generator_seed": 1,
+  "id": "trail_dev_0000_s48",
+  "image": "letters_trail.png",
+  "image_coloured": "letters_trail_coloured.png",
+  "question": "The image shows a grid of small symbols. Most of them are \"n\"s, and there is one \"b\", one \"d\", one \"p\" and one \"q\". The rows are marked with the numbers 1 to 7 at both sides. Go from the \"b\" to the \"d\", then to the \"p\", then to the \"q\". Move one symbol at a time, left, right, up or down (never diagonally), and take the shortest way each time. How many moves do you make in all? Answer with a number. Reply with the answer only, without any explanation.",
+  "answer": "18"
+ },
+ {
+  "task": "tally",
+  "symbol_set": "letters",
+  "level": "easy",
+  "split": "dev",
+  "generator_seed": 1,
+  "id": "tally_dev_0000_s48",
+  "image": "letters_tally.png",
+  "image_coloured": "letters_tally_coloured.png",
+  "question": "The image shows a grid of small symbols, \"p\"s and \"q\"s. The rows are marked with the numbers 1 to 7 at both sides. Which row has the most \"p\"s, and how many \"p\"s are in that row? Answer with the row number and then the count, separated by a comma. Reply with the answer only, without any explanation.",
+  "answer": "3,5"
+ }
+]
